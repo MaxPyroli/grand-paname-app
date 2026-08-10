@@ -30,10 +30,18 @@ import { MODE_ICONS } from './modeIcons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useAudioPlayer } from 'expo-audio';
 import NativeSchedules, { type SchedulesRef } from './NativeSchedules';
+import ScannerScreen from './ScannerScreen';
+import TraficScreen from './TraficScreen';
+import { FullPageModal } from './FullPageModal';
+import { TabBar, type ActiveTab, NAV_BAR_BOTTOM, NAV_BAR_HEIGHT } from './TabBar';
+import { PillButton } from './PillButton';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedLib, { useSharedValue, useDerivedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
 import { registerForPushNotificationsAsync } from './notifications';
-import { Icon, IconAccueilCouleur, IconFavorisCouleur, IconDiscussionCouleur, IconPositionCouleur } from './Icon';
+import { Icon, IconPositionCouleur, IconFavorisCouleur } from './Icon';
+import { PanelLayout, PANEL_FADE_TOP_HEIGHT, PANEL_CONTENT_TOP_PAD } from './PanelLayout';
+import { PanelEmptyState } from './PanelEmptyState';
+import { FadeTop, FadeBottom } from './Fade';
 // Import de type uniquement : pas de require() exécuté au chargement du bundle.
 // react-native-device-info (dépendance de cette lib) plante à l'évaluation de
 // son module si le natif n'est pas lié (Expo Go, ou dev client pas encore
@@ -43,8 +51,9 @@ import type SpInAppUpdatesType from 'sp-react-native-in-app-updates';
 import type { AndroidUpdateType, AndroidInstallStatus } from 'sp-react-native-in-app-updates';
 
 // ─── CONSTANTES DE LAYOUT ────────────────────────────────────────────────────
-const NAV_BAR_BOTTOM = 16;
-const NAV_BAR_HEIGHT = 58;
+// NAV_BAR_BOTTOM/NAV_BAR_HEIGHT viennent de TabBar.tsx (import plus bas) —
+// une seule source, pour ne pas risquer un écart entre la vraie barre et les
+// calculs de mise en page qui doivent laisser de la place pour elle.
 const SEARCH_BAR_HEIGHT = 52;
 const SEARCH_BAR_BOTTOM = NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 10;
 const { height: SCREEN_H } = Dimensions.get('window');
@@ -133,44 +142,6 @@ const getWebviewDarkJS = (dark: boolean): string => {
   `})();true;`;
 };
 
-function hexToRgba(hex: string, alpha: number): string {
-  const h = hex.replace('#', '');
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r},${g},${b},${alpha})`;
-}
-
-function FadeBottom({ color, height = 56, strong = false }: { color: string; height?: number; strong?: boolean }) {
-  // `strong` : un simple dégradé 2 points (transparent → couleur) reste très
-  // léger visuellement sur les premiers 50-60% (l'œil ne perçoit presque rien
-  // sous ~40% d'opacité) — le fondu paraît alors trop faible pour masquer une
-  // vraie coupure nette (ex: liste d'horaires coupée par le clip du panneau).
-  // Plusieurs paliers d'opacité rapprochés vers la fin donnent un fondu qui
-  // "prend" plus tôt et masque mieux la coupure.
-  // Le dernier palier est atteint avant la toute fin (0.88, pas 1) : une
-  // marge opaque pleine de quelques % en réserve, pour ne pas dépendre du
-  // pixel exact de la fin du dégradé — sur certains rendus, l'interpolation
-  // du tout dernier pixel d'un LinearGradient n'atteint pas une opacité
-  // parfaitement pleine, laissant filtrer un liseré d'un pixel du contenu
-  // masqué en dessous.
-  const colors = (strong
-    ? [hexToRgba(color, 0), hexToRgba(color, 0.4), hexToRgba(color, 0.75), hexToRgba(color, 0.93), color, color]
-    : ['transparent', color]) as [string, string, ...string[]];
-  const locations = (strong ? [0, 0.35, 0.6, 0.78, 0.88, 1] : undefined) as [number, number, ...number[]] | undefined;
-  return (
-    <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height }} pointerEvents="none">
-      <LinearGradient colors={colors} locations={locations} style={{ flex: 1 }} />
-    </View>
-  );
-}
-function FadeTop({ color, height = 56 }: { color: string; height?: number }) {
-  return (
-    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height }} pointerEvents="none">
-      <LinearGradient colors={[color, 'transparent']} style={{ flex: 1 }} />
-    </View>
-  );
-}
 
 // Étoile favoris avec petit retour visuel à l'ajout (pas au retrait) : un
 // "pop" du trait + un halo jaune qui grossit et s'estompe, pour qu'ajouter
@@ -221,12 +192,32 @@ function formatDistance(m: number): string {
 }
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
-type Gare = { id: string; label: string; lat?: number; lon?: number; distance?: number };
+// `modes` : modes de transport (RER/METRO/TRAIN/TRAM/...) desservant ce
+// stop, hors BUS (voir dedupModesNonBus) — présent immédiatement s'ajouté
+// depuis le panneau de gare (déjà chargé via linesForArea pour la puce des
+// lignes), sinon complété paresseusement par FavorisScreen au premier
+// affichage.
+type Gare = { id: string; label: string; lat?: number; lon?: number; distance?: number; modes?: string[] };
+
+// BUS exclu volontairement : un pôle bus dessert quasiment tout arrêt, son
+// logo n'apporterait aucune information utile dans la liste des favoris
+// (contrairement à Train/RER/Métro/Tram, plus rares et plus distinctifs).
+function dedupModesNonBus(lines: LineChip[]): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  [...lines].sort(comparerLignesParMode).forEach(l => {
+    if (l.mode === 'BUS' || seen.has(l.mode)) return;
+    seen.add(l.mode);
+    ordered.push(l.mode);
+  });
+  return ordered;
+}
 type FavorisProps = {
   favoris: Gare[];
   onSupprimerFavori: (gare: Gare) => void;
   onSelectionnerGare: (id: string, label: string) => void;
   onReordonnerFavoris: (from: number, to: number) => void;
+  onModesResolved: (id: string, modes: string[]) => void;
   // Le tiroir reste monté (juste translaté hors écran) quand on le ferme, pour
   // éviter un remount coûteux à chaque ouverture — donc `editMode` doit être
   // remis à zéro explicitement à la fermeture, sinon il persiste à la
@@ -329,7 +320,7 @@ function ChangelogContent({ content, c }: { content: string; c: ThemeColors }) {
 }
 
 // ─── PAGE PARAMÈTRES ─────────────────────────────────────────────────────────
-function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, showDebugOverlay, setShowDebugOverlay, onOpenGhostStop, onReplayWhatsNew, onTestUpdateModal, onReplayOnboarding, hasPendingUpdate, onOpenPendingUpdate }: { visible: boolean; onClose: () => void; nativeSchedules: boolean; setNativeSchedules: (v: boolean) => void; showDebugOverlay: boolean; setShowDebugOverlay: (v: boolean) => void; onOpenGhostStop: () => void; onReplayWhatsNew: () => void; onTestUpdateModal: () => void; onReplayOnboarding: () => void; hasPendingUpdate: boolean; onOpenPendingUpdate: () => void }) {
+function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, showDebugOverlay, setShowDebugOverlay, scannerBeta, setScannerBeta, onOpenGhostStop, onReplayWhatsNew, onTestUpdateModal, onReplayOnboarding, hasPendingUpdate, onOpenPendingUpdate }: { visible: boolean; onClose: () => void; nativeSchedules: boolean; setNativeSchedules: (v: boolean) => void; showDebugOverlay: boolean; setShowDebugOverlay: (v: boolean) => void; scannerBeta: boolean; setScannerBeta: (v: boolean) => void; onOpenGhostStop: () => void; onReplayWhatsNew: () => void; onTestUpdateModal: () => void; onReplayOnboarding: () => void; hasPendingUpdate: boolean; onOpenPendingUpdate: () => void }) {
   const c = useColors();
   const { pref, setPref, isDark, oled, setOled } = useContext(ThemeContext);
   const insets = useSafeAreaInsets();
@@ -402,9 +393,9 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
           </View>
           <Text style={[styles.changelogDate, { color: c.textSub }]}>{entry.date}</Text>
         </View>
-        <Text style={{ color: c.textSub, fontSize: 18 }}>
-          {activeVersion === entry.version ? '˅' : '›'}
-        </Text>
+        <View style={{ transform: [{ rotate: activeVersion === entry.version ? '90deg' : '0deg' }] }}>
+          <Icon name="avancer" size={13} color={c.textSub} />
+        </View>
       </TouchableOpacity>
       {activeVersion === entry.version && (
         <Animated.View style={{
@@ -474,7 +465,7 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
             onPress={onClose}
             activeOpacity={0.7}
           >
-            <Text style={[styles.settingsBackArrow, { color: c.accent }]}>‹</Text>
+            <Icon name="reculer" size={16} color={c.accent} />
             <Text style={[styles.settingsBackLabel, { color: c.accent }]}>Retour</Text>
           </TouchableOpacity>
           <Text style={[styles.settingsNavTitle, { color: c.text }]}>Paramètres</Text>
@@ -576,7 +567,7 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                 >
                   <Text style={{ fontSize: 17 }}>{item.icon}</Text>
                   <Text style={[styles.lienLabel, { color: c.text }]}>{item.label}</Text>
-                  <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                  <Icon name="avancer" size={14} color={c.textSub} />
                 </TouchableOpacity>
               ))}
             </View>
@@ -636,9 +627,9 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                   Pour les plus téméraires
                 </Text>
               </View>
-              <Text style={{ color: c.textSub, fontSize: 20 }}>
-                {showAdvanced ? '˅' : '›'}
-              </Text>
+              <View style={{ transform: [{ rotate: showAdvanced ? '90deg' : '0deg' }] }}>
+                <Icon name="avancer" size={14} color={c.textSub} />
+              </View>
             </TouchableOpacity>
             {showAdvanced && (
               <Animated.View style={{
@@ -668,6 +659,28 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                       }} />
                     </TouchableOpacity>
                   </View>
+                  <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <View style={{ flex: 1, marginRight: 12 }}>
+                      <Text style={[styles.settingsRowLabel, { color: c.text }]}>Scanner Navigo (bêta)</Text>
+                      <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                        Affiche l'onglet de lecture NFC des passes Navigo, encore expérimental
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => setScannerBeta(!scannerBeta)}
+                      style={{
+                        width: 44, height: 26, borderRadius: 13,
+                        backgroundColor: scannerBeta ? c.accent : c.dragBar,
+                        justifyContent: 'center', paddingHorizontal: 3,
+                      }}
+                    >
+                      <View style={{
+                        width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff',
+                        alignSelf: scannerBeta ? 'flex-end' : 'flex-start',
+                      }} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </Animated.View>
             )}
@@ -686,7 +699,7 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                       Données fictives pour tester le moteur natif
                     </Text>
                   </View>
-                  <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                  <Icon name="avancer" size={14} color={c.textSub} />
                 </TouchableOpacity>
                 <View style={[styles.settingsCard, { backgroundColor: c.bgCard, borderColor: c.borderCard }]}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -747,7 +760,7 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                             Une mise à jour est disponible, tu l'avais reportée
                           </Text>
                         </View>
-                        <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                        <Icon name="avancer" size={14} color={c.textSub} />
                       </TouchableOpacity>
                     </>
                   )}
@@ -757,7 +770,7 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                     onPress={() => { onClose(); setTimeout(onReplayWhatsNew, 200); }}
                   >
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>Rejouer "Quoi de neuf"</Text>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                    <Icon name="avancer" size={14} color={c.textSub} />
                   </TouchableOpacity>
                   <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
                   <TouchableOpacity
@@ -765,7 +778,7 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                     onPress={() => { onClose(); setTimeout(onReplayOnboarding, 200); }}
                   >
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>Rejouer le tutoriel</Text>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                    <Icon name="avancer" size={14} color={c.textSub} />
                   </TouchableOpacity>
                   <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
                   <TouchableOpacity
@@ -778,7 +791,7 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                         Simule tout le flow (prompt → "téléchargement" → prêt) sans Play Store
                       </Text>
                     </View>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                    <Icon name="avancer" size={14} color={c.textSub} />
                   </TouchableOpacity>
                   <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
                   <TouchableOpacity
@@ -788,7 +801,9 @@ function SettingsModal({ visible, onClose, nativeSchedules, setNativeSchedules, 
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>
                       Logs ({logs.length})
                     </Text>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>{showLogs ? '˅' : '›'}</Text>
+                    <View style={{ transform: [{ rotate: showLogs ? '90deg' : '0deg' }] }}>
+                      <Icon name="avancer" size={14} color={c.textSub} />
+                    </View>
                   </TouchableOpacity>
                   {showLogs && (
                     <>
@@ -921,13 +936,16 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
 
+  // Repliée hors écran (même easing que pour le panneau gare) dès qu'on
+  // quitte l'onglet Accueil : elle ne sert à rien sur les autres onglets, et
+  // les tiroirs (Favoris/Trafic) récupèrent cet espace en plus.
   useEffect(() => {
     Animated.timing(searchBarBottom, {
-      toValue: panelOpen ? -(SEARCH_BAR_HEIGHT + 20) : SEARCH_BAR_BOTTOM,
+      toValue: (panelOpen || activeTab !== 'accueil') ? -(SEARCH_BAR_HEIGHT + 20) : SEARCH_BAR_BOTTOM,
       duration: 220,
       useNativeDriver: false,
     }).start();
-  }, [panelOpen]);
+  }, [panelOpen, activeTab]);
 
   const vpAbortRef = useRef<AbortController | null>(null);
   const regionRailStopsRef = useRef<NearbyStop[]>([]);
@@ -1257,7 +1275,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
               </Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.boutonGpsBarre, { backgroundColor: c.bgSubtle }]} onPress={onQuitterVueArret}>
-              <Text style={{ fontSize: 18, color: c.textSub, fontWeight: '600' }}>✕</Text>
+              <Icon name="quitter" size={16} color={c.textSub} />
             </TouchableOpacity>
           </>
         ) : (
@@ -1277,7 +1295,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
               )}
               {searchQuery.length > 0 && !isSearching && (
                 <TouchableOpacity style={{ position: 'absolute', right: 12 }} onPress={fermerRecherche}>
-                  <Text style={{ fontSize: 15, color: c.textSub, fontWeight: '600' }}>✕</Text>
+                  <Icon name="quitter" size={14} color={c.textSub} />
                 </TouchableOpacity>
               )}
             </View>
@@ -1304,12 +1322,35 @@ const FAV_ITEM_H = 72;
 const FAV_GAP    = 10;
 const FAV_SLOT_H = FAV_ITEM_H + FAV_GAP;
 
-function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReordonnerFavoris, actif }: FavorisProps) {
+function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReordonnerFavoris, onModesResolved, actif }: FavorisProps) {
   const c = useColors();
   const [editMode, setEditMode] = useState(false);
   useEffect(() => { if (!actif) setEditMode(false); }, [actif]);
   const yMap = useRef(new Map<string, Animated.Value>()).current;
   const isAnimating = useRef(false);
+
+  // Favoris ajoutés avant cette fonctionnalité (ou depuis la recherche, sans
+  // passer par le panneau de gare) : pas de `modes` en cache, on va les
+  // chercher une fois — `fetchedRef` évite de relancer l'appel à chaque
+  // re-render tant que la réponse (ou l'échec) n'a pas encore mis à jour
+  // `favoris` côté parent.
+  const fetchedRef = useRef(new Set<string>());
+  useEffect(() => {
+    const aRecuperer = favoris.filter(f => !f.modes && !fetchedRef.current.has(f.id));
+    if (aRecuperer.length === 0) return;
+    aRecuperer.forEach(f => fetchedRef.current.add(f.id));
+    aRecuperer.forEach(async (f) => {
+      try {
+        const lignes = await linesForArea(f.id);
+        onModesResolved(f.id, dedupModesNonBus(lignes));
+      } catch {
+        // Pas grave si ça échoue (offline, etc.) — les icônes resteront
+        // juste absentes pour ce favori. `fetchedRef` empêche de reboucler
+        // dessus tant que ce tiroir reste monté (il ne se démonte jamais,
+        // juste translaté hors écran) ; un redémarrage de l'app réessaiera.
+      }
+    });
+  }, [favoris]);
 
   const getY = (id: string): Animated.Value => {
     if (!yMap.has(id)) {
@@ -1345,36 +1386,24 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
   };
 
   return (
-    <View style={{ flex: 1 }}>
-      <View style={styles.favorisTitreRow}>
-        <View>
-          <Text style={[styles.titreTiroir, { color: c.text }]}>⭐ Mes Favoris</Text>
-          <Text style={[styles.sousTitreTiroir, { color: c.textSub, marginBottom: 0 }]}>
-            {favoris.length} {favoris.length === 1 ? 'gare enregistrée' : 'gares enregistrées'}
-          </Text>
-        </View>
-        {favoris.length > 0 && (
-          <TouchableOpacity onPress={() => setEditMode(e => !e)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Text style={{ color: c.accent, fontSize: 14, fontFamily: 'GrandParis-Medium' }}>
-              {editMode ? 'Terminer' : 'Modifier'}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
+    <PanelLayout
+      icon={<IconFavorisCouleur size={26} dotColor={c.text} />}
+      title="Mes favoris"
+      subtitle={`${favoris.length} ${favoris.length === 1 ? 'gare enregistrée' : 'gares enregistrées'}`}
+      headerAlign="right"
+      headerRight={favoris.length > 0 ? (
+        <PillButton label={editMode ? 'Terminer' : 'Modifier'} onPress={() => setEditMode(e => !e)} />
+      ) : null}
+    >
       {favoris.length === 0 ? (
-        <View style={styles.etatVide}>
-          <View style={{ marginBottom: 14 }}>
-            <Icon name="recherche" size={44} color={c.textSub} />
-          </View>
-          <Text style={[styles.etatVideTitre, { color: c.text }]}>Aucun favori pour l'instant</Text>
-          <Text style={[styles.etatVideDesc, { color: c.textSub }]}>
-            Recherchez une gare depuis l'accueil et appuyez sur l'étoile ☆ pour l'ajouter ici.
-          </Text>
-        </View>
+        <PanelEmptyState
+          icon={<Icon name="recherche" size={44} color={c.textSub} />}
+          title="Aucun favori pour l'instant"
+          description="Recherchez une gare depuis l'accueil et appuyez sur l'étoile ☆ pour l'ajouter ici."
+        />
       ) : (
         <View style={{ flex: 1 }}>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 28, paddingBottom: 60 }}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: PANEL_CONTENT_TOP_PAD, paddingBottom: 60 }}>
             <View style={{ height: favoris.length * FAV_SLOT_H - FAV_GAP }}>
               {favoris.map((item, index) => (
                 <Animated.View
@@ -1392,7 +1421,7 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
                         style={styles.boutonSupprimer}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
-                        <Text style={styles.boutonSupprimerTexte}>✕</Text>
+                        <Icon name="quitter" size={12} color="#fff" />
                       </TouchableOpacity>
                     )}
                     <View style={styles.alignementFavori}>
@@ -1408,6 +1437,18 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
                         );
                       })()}
                     </View>
+                    {!editMode && item.modes && item.modes.length > 0 && (
+                      <View style={styles.modesFavoriRow}>
+                        {item.modes.slice(0, 4).map((mode, i) => (
+                          <ExpoImage
+                            key={mode}
+                            source={{ uri: MODE_ICONS[mode] ?? MODE_ICONS['AUTRE'] }}
+                            style={[styles.modeIconFavori, { tintColor: c.textSub, marginLeft: i > 0 ? 4 : 0 }]}
+                            contentFit="contain"
+                          />
+                        ))}
+                      </View>
+                    )}
                     {editMode ? (
                       <View style={styles.boutonsOrdre}>
                         <TouchableOpacity
@@ -1426,40 +1467,23 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
                         </TouchableOpacity>
                       </View>
                     ) : (
-                      <Text style={{ color: c.accent, fontSize: 20, marginLeft: 8 }}>›</Text>
+                      <View style={{ marginLeft: 8 }}>
+                        <Icon name="avancer" size={14} color={c.accent} />
+                      </View>
                     )}
                   </TouchableOpacity>
                 </Animated.View>
               ))}
             </View>
           </ScrollView>
-          <FadeTop color={c.bg} height={28} />
+          <FadeTop color={c.bg} height={PANEL_FADE_TOP_HEIGHT} />
           <FadeBottom color={c.bg} />
         </View>
       )}
-    </View>
+    </PanelLayout>
   );
 }
 
-// ─── ÉCRAN ASSISTANT ──────────────────────────────────────────────────────────
-function AssistantScreen() {
-  const c = useColors();
-  return (
-    <View style={{ flex: 1 }}>
-      <View style={styles.favorisTitreRow}>
-        <View>
-          <Text style={[styles.titreTiroir, { color: c.text }]}>💭 À venir</Text>
-          <Text style={[styles.sousTitreTiroir, { color: c.textSub, marginBottom: 0 }]}>Prochaines fonctionnalités</Text>
-        </View>
-      </View>
-      <View style={styles.etatVide}>
-        <Text style={styles.etatVideEmoji}>🏗️</Text>
-        <Text style={[styles.etatVideTitre, { color: c.text }]}>En construction</Text>
-        <Text style={[styles.etatVideDesc, { color: c.textSub }]}>De nouvelles fonctionnalités arrivent bientôt. Restez connectés ! 👀</Text>
-      </View>
-    </View>
-  );
-}
 
 // ─── MOTEUR COMMUN AUX MODALES-CARTES CENTRÉES ─────────────────────────────
 // "Quoi de neuf", mise à jour disponible, visite guidée... partagent toutes
@@ -1768,14 +1792,7 @@ function OnboardingTour({ visible, steps, onFinish }: { visible: boolean; steps:
 
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
             <ModalButton onPress={precedent} backgroundColor="#fff" style={{ width: 48 }}>
-              {/* Chevron (deux traits en "L" pivoté) plutôt qu'un triangle
-                  plein ou un caractère "‹", qui n'est jamais bien centré
-                  selon la police/le rendu. */}
-              <View style={{
-                width: 10, height: 10, marginLeft: 3,
-                borderLeftWidth: 2.5, borderBottomWidth: 2.5, borderColor: '#25303b',
-                transform: [{ rotate: '45deg' }],
-              }} />
+              <Icon name="reculer" size={16} color="#25303b" />
             </ModalButton>
             <ModalButton onPress={suivant} backgroundColor={c.accent} style={{ flex: 1 }}>
               <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>{isLast ? "C'est parti !" : 'Suivant'}</Text>
@@ -1867,7 +1884,7 @@ function AppInner() {
 
   const PANEL_H = SCREEN_H - insets.top;
 
-  const [activeTab, setActiveTab] = useState<'accueil' | 'favoris' | 'assistant'>('accueil');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [favoris, setFavoris] = useState<Gare[]>([]);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [gareActuelle, setGareActuelle] = useState<{ id: string; label: string; osmOnly?: boolean } | null>(null);
@@ -1879,6 +1896,14 @@ function AppInner() {
   useEffect(() => { AsyncStorage.getItem('@gp_native_schedules').then(v => { if (v === '0') setNativeSchedules(false); }); }, []);
   const [showDebugOverlay, setShowDebugOverlay] = useState(false);
   useEffect(() => { AsyncStorage.getItem('@gp_debug_overlay').then(v => { if (v === '1') setShowDebugOverlay(true); }); }, []);
+  // Scanner caché par défaut (fonctionnalité bêta) — activable dans
+  // Paramètres > Avancé. Masque simplement l'onglet dans la barre ; l'accès
+  // à la page elle-même (FullPageModal) reste inchangé.
+  const [scannerBeta, setScannerBeta] = useState(false);
+  useEffect(() => { AsyncStorage.getItem('@gp_scanner_beta').then(v => { if (v === '1') setScannerBeta(true); }); }, []);
+  useEffect(() => {
+    if (!scannerBeta && (activeTab === 'scanner' || activeTab === 'gauche')) setActiveTab('accueil');
+  }, [scannerBeta, activeTab]);
   useEffect(() => {
     AsyncStorage.getItem('@gp_onboarding_seen').then(seen => {
       if (seen !== '1') {
@@ -2241,8 +2266,8 @@ function AppInner() {
   });
 
   const { width: screenWidth } = Dimensions.get('window');
-  const favSlideAnim  = useRef(new Animated.Value(-screenWidth)).current;
-  const asstSlideAnim = useRef(new Animated.Value(screenWidth)).current;
+  const favSlideAnim    = useRef(new Animated.Value(-screenWidth)).current;
+  const traficSlideAnim = useRef(new Animated.Value(screenWidth)).current;
 
   useEffect(() => {
     (async () => {
@@ -2281,6 +2306,18 @@ function AppInner() {
   }, []);
 
   const estFavori = useCallback((id: string) => favoris.some(f => f.id === id), [favoris]);
+
+  // Pour les favoris ajoutés avant cette fonctionnalité (ou depuis la
+  // recherche, sans passer par le panneau de gare) : FavorisScreen appelle
+  // ceci une fois les modes récupérés via linesForArea, pour ne plus jamais
+  // refaire cet appel réseau au prochain affichage de la liste.
+  const enregistrerModesFavori = useCallback((id: string, modes: string[]) => {
+    setFavoris(prev => {
+      const next = prev.map(f => (f.id === id ? { ...f, modes } : f));
+      sauvegarderFavoris(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (gareActuelle) {
@@ -2387,7 +2424,7 @@ function AppInner() {
 
 
   useEffect(() => {
-    const D = 300;
+    const D = 220;
     if (activeTab === 'favoris') {
       // Range le volet des horaires en arrière-plan (comme fermerPanel) sans
       // quitter la vue de l'arrêt : la carte reste sur l'arrêt ouvert, avec
@@ -2395,18 +2432,21 @@ function AppInner() {
       // revenant sur l'onglet Accueil.
       fermerPanel();
       Animated.parallel([
-        Animated.timing(favSlideAnim,  { toValue: 0,           duration: D, useNativeDriver: true }),
-        Animated.timing(asstSlideAnim, { toValue: screenWidth,  duration: D, useNativeDriver: true }),
+        Animated.timing(favSlideAnim,    { toValue: 0,            duration: D, useNativeDriver: true }),
+        Animated.timing(traficSlideAnim, { toValue: screenWidth,  duration: D, useNativeDriver: true }),
       ]).start();
-    } else if (activeTab === 'assistant') {
+    } else if (activeTab === 'trafic') {
       Animated.parallel([
-        Animated.timing(asstSlideAnim, { toValue: 0,            duration: D, useNativeDriver: true }),
-        Animated.timing(favSlideAnim,  { toValue: -screenWidth, duration: D, useNativeDriver: true }),
+        Animated.timing(traficSlideAnim, { toValue: 0,            duration: D, useNativeDriver: true }),
+        Animated.timing(favSlideAnim,    { toValue: -screenWidth, duration: D, useNativeDriver: true }),
       ]).start();
     } else {
+      // 'accueil', 'gauche' et 'scanner' ferment les deux tiroirs — les deux
+      // derniers sont des FullPageModal, pas des tiroirs, donc rien d'autre
+      // à faire pour eux ici (voir le rendu des <FullPageModal> plus bas).
       Animated.parallel([
-        Animated.timing(favSlideAnim,  { toValue: -screenWidth, duration: D, useNativeDriver: true }),
-        Animated.timing(asstSlideAnim, { toValue: screenWidth,  duration: D, useNativeDriver: true }),
+        Animated.timing(favSlideAnim,    { toValue: -screenWidth, duration: D, useNativeDriver: true }),
+        Animated.timing(traficSlideAnim, { toValue: screenWidth,  duration: D, useNativeDriver: true }),
       ]).start();
     }
   }, [activeTab, fermerPanel]);
@@ -2444,7 +2484,10 @@ function AppInner() {
   }
 
   const tiroirTop    = headerHeight + 8;
-  const tiroirBottom = SEARCH_BAR_BOTTOM + SEARCH_BAR_HEIGHT + 8;
+  // La barre de recherche se replie hors écran dès qu'un tiroir est ouvert
+  // (voir searchBarBottom), donc il n'y a plus qu'à laisser la place de la
+  // barre de navigation flottante, pas aussi celle de la barre de recherche.
+  const tiroirBottom = NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 8;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['left', 'right']}>
@@ -2485,15 +2528,15 @@ function AppInner() {
             { top: tiroirTop, bottom: tiroirBottom, backgroundColor: c.bg, transform: [{ translateX: favSlideAnim }] }
           ]}>
             <View style={styles.cardContentWrapper}>
-              <FavorisScreen favoris={favoris} onSupprimerFavori={basculerFavori} onSelectionnerGare={selectionnerDepuisFavoris} onReordonnerFavoris={reordonnerFavoris} actif={activeTab === 'favoris'} />
+              <FavorisScreen favoris={favoris} onSupprimerFavori={basculerFavori} onSelectionnerGare={selectionnerDepuisFavoris} onReordonnerFavoris={reordonnerFavoris} onModesResolved={enregistrerModesFavori} actif={activeTab === 'favoris'} />
             </View>
           </Animated.View>
           <Animated.View style={[
             styles.sideCard, styles.sideCardRight,
-            { top: tiroirTop, bottom: tiroirBottom, backgroundColor: c.bg, transform: [{ translateX: asstSlideAnim }] }
+            { top: tiroirTop, bottom: tiroirBottom, backgroundColor: c.bg, transform: [{ translateX: traficSlideAnim }] }
           ]}>
             <View style={styles.cardContentWrapper}>
-              <AssistantScreen />
+              <TraficScreen />
             </View>
           </Animated.View>
         </>
@@ -2509,33 +2552,9 @@ function AppInner() {
         style={styles.bottomFade}
       />
 
-      {/* Barre de navigation */}
-      <View style={[styles.floatingTabBar, { backgroundColor: c.bgFloat }]}>
-        <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('favoris')}>
-          <View style={[styles.tabPill, activeTab === 'favoris' && { backgroundColor: c.pillActive }]}>
-            {activeTab === 'favoris'
-              ? <IconFavorisCouleur size={20} dotColor={isDark ? '#FFFFFF' : '#0F2544'} />
-              : <Icon name="favoris" size={20} color={c.textTab} />}
-          </View>
-          <Text style={[styles.tabLabel, { color: activeTab === 'favoris' ? c.text : c.textTab }]}>Favoris</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('accueil')}>
-          <View style={[styles.tabPill, styles.tabPillCenter, activeTab === 'accueil' && { backgroundColor: c.pillCenter }]}>
-            {activeTab === 'accueil'
-              ? <IconAccueilCouleur size={22} dotColor={isDark ? '#FFFFFF' : '#0F2544'} />
-              : <Icon name="accueil" size={22} color={c.textTab} />}
-          </View>
-          <Text style={[styles.tabLabel, { color: activeTab === 'accueil' ? c.text : c.textTab }]}>Accueil</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('assistant')}>
-          <View style={[styles.tabPill, activeTab === 'assistant' && { backgroundColor: c.pillActive }]}>
-            {activeTab === 'assistant'
-              ? <IconDiscussionCouleur size={20} dotColor={isDark ? '#FFFFFF' : '#0F2544'} />
-              : <Icon name="discussion" size={20} color={c.textTab} />}
-          </View>
-          <Text style={[styles.tabLabel, { color: activeTab === 'assistant' ? c.text : c.textTab }]}>...</Text>
-        </TouchableOpacity>
-      </View>
+      {/* Barre de navigation — aussi rendue dans chaque FullPageModal, voir
+          plus bas, pour rester joignable même sur les "vraies pages". */}
+      <TabBar activeTab={activeTab} onChangeTab={setActiveTab} showExtraTabs={scannerBeta} />
 
       {/* Panel gare : bottom sheet animé */}
       <View style={[StyleSheet.absoluteFill, { zIndex: 500, elevation: 0 }]} pointerEvents="box-none">
@@ -2574,14 +2593,18 @@ function AppInner() {
                   <View style={[styles.sheetBoutonAction, { backgroundColor: c.btnBg }]}>
                     <FavoriStar
                       active={estFavori(gareActuelle.id)}
-                      onPress={() => basculerFavori({ id: gareActuelle.id, label: gareActuelle.label })}
+                      onPress={() => basculerFavori({
+                        id: gareActuelle.id,
+                        label: gareActuelle.label,
+                        modes: panelLines ? dedupModesNonBus(panelLines) : undefined,
+                      })}
                       size={15}
                       color={estFavori(gareActuelle.id) ? '#F2B705' : c.textSub}
                     />
                   </View>
                 )}
                 <TouchableOpacity style={[styles.sheetBoutonFermer, { backgroundColor: c.btnBg }]} onPress={fermerPanel}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: c.textSub }}>✕</Text>
+                  <Icon name="quitter" size={13} color={c.textSub} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -2673,8 +2696,20 @@ function AppInner() {
         </ReanimatedLib.View>
       </View>
 
+      {/* Onglets "vraies pages" (pas des tiroirs par-dessus la carte) */}
+      <FullPageModal visible={activeTab === 'scanner'}>
+        <ScannerScreen active={activeTab === 'scanner'} />
+      </FullPageModal>
+      <FullPageModal visible={activeTab === 'gauche'}>
+        <PanelEmptyState
+          icon={<Text style={{ fontSize: 40 }}>🚧</Text>}
+          title="Onglet en construction 🚧"
+          description="De nouvelles fonctionnalités arrivent prochainement, restez à l'écoute !"
+        />
+      </FullPageModal>
+
       {/* Modal paramètres */}
-      <SettingsModal visible={showSettings} onClose={() => setShowSettings(false)} nativeSchedules={nativeSchedules} setNativeSchedules={(v) => { setNativeSchedules(v); AsyncStorage.setItem('@gp_native_schedules', v ? '1' : '0').catch(() => {}); }} showDebugOverlay={showDebugOverlay} setShowDebugOverlay={(v) => { setShowDebugOverlay(v); AsyncStorage.setItem('@gp_debug_overlay', v ? '1' : '0').catch(() => {}); }} onOpenGhostStop={() => { ouvrirGare(GHOST_STOP_ID, GHOST_STOP_LABEL); setShowSettings(false); }} onReplayWhatsNew={() => { AsyncStorage.removeItem('@gp_whatsnew_seen_version').catch(() => {}); setShowWhatsNew(true); }} onTestUpdateModal={() => { setUpdateReady(false); setFakeUpdateTest(true); setShowUpdateModal(true); }} onReplayOnboarding={() => { setActiveTab('accueil'); setShowOnboarding(true); }} hasPendingUpdate={hasPendingUpdate} onOpenPendingUpdate={handleOpenPendingUpdate} />
+      <SettingsModal visible={showSettings} onClose={() => setShowSettings(false)} nativeSchedules={nativeSchedules} setNativeSchedules={(v) => { setNativeSchedules(v); AsyncStorage.setItem('@gp_native_schedules', v ? '1' : '0').catch(() => {}); }} showDebugOverlay={showDebugOverlay} setShowDebugOverlay={(v) => { setShowDebugOverlay(v); AsyncStorage.setItem('@gp_debug_overlay', v ? '1' : '0').catch(() => {}); }} scannerBeta={scannerBeta} setScannerBeta={(v) => { setScannerBeta(v); AsyncStorage.setItem('@gp_scanner_beta', v ? '1' : '0').catch(() => {}); }} onOpenGhostStop={() => { ouvrirGare(GHOST_STOP_ID, GHOST_STOP_LABEL); setShowSettings(false); }} onReplayWhatsNew={() => { AsyncStorage.removeItem('@gp_whatsnew_seen_version').catch(() => {}); setShowWhatsNew(true); }} onTestUpdateModal={() => { setUpdateReady(false); setFakeUpdateTest(true); setShowUpdateModal(true); }} onReplayOnboarding={() => { setActiveTab('accueil'); setShowOnboarding(true); }} hasPendingUpdate={hasPendingUpdate} onOpenPendingUpdate={handleOpenPendingUpdate} />
       <WhatsNewModal visible={showWhatsNew} onClose={() => setShowWhatsNew(false)} onOpenChangelog={() => setShowSettings(true)} />
       <OnboardingTour
         visible={showOnboarding}
@@ -2786,24 +2821,17 @@ const styles = StyleSheet.create({
   distancePill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   etoileAction: { padding: 10 },
 
-  // Tiroir
-  titreTiroir: { fontSize: 20, fontFamily: 'GrandParis-Bold', marginBottom: 4 },
-  sousTitreTiroir: { fontSize: 13, fontFamily: 'GrandParis-Light', marginBottom: 20 },
-  etatVide: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, paddingBottom: 40 },
-  etatVideEmoji: { fontSize: 44, marginBottom: 14 },
-  etatVideTitre: { fontSize: 17, fontFamily: 'GrandParis-Bold', marginBottom: 8, textAlign: 'center' },
-  etatVideDesc: { fontSize: 14, fontFamily: 'GrandParis-Light', textAlign: 'center', lineHeight: 22 },
   itemFavoriNatif: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingHorizontal: 14, height: FAV_ITEM_H, borderRadius: 14, borderWidth: 1,
     shadowColor: '#1a2a4a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2,
   },
   alignementFavori: { flex: 1, flexDirection: 'column', justifyContent: 'center' },
+  modesFavoriRow: { flexDirection: 'row', alignItems: 'center', marginLeft: 8 },
+  modeIconFavori: { width: 18, height: 18 },
   texteNomGareFavori: { fontSize: 15, fontFamily: 'GrandParis-Medium' },
   texteVilleFavori: { fontSize: 12, fontFamily: 'GrandParis-Light', marginTop: 2 },
-  favorisTitreRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 20 },
   boutonSupprimer: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#e74c3c', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  boutonSupprimerTexte: { color: '#fff', fontSize: 11, fontWeight: 'bold' as const },
   boutonsOrdre: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 4 },
 
   // Nav bar
@@ -2811,19 +2839,6 @@ const styles = StyleSheet.create({
     position: 'absolute', left: 0, right: 0, bottom: 0,
     height: NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 90, zIndex: 900,
   },
-  floatingTabBar: {
-    position: 'absolute', bottom: NAV_BAR_BOTTOM, alignSelf: 'center',
-    width: '88%', height: NAV_BAR_HEIGHT, borderRadius: 30,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12, shadowRadius: 12, elevation: 16, zIndex: 9999, paddingHorizontal: 6,
-  },
-  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  tabPill: { width: 56, height: 28, borderRadius: 999, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  tabPillCenter: { width: 64, height: 32 },
-  tabIcon: { fontSize: 20, lineHeight: 26 },
-  tabLabel: { fontFamily: 'GrandParis-Medium', fontSize: 10 },
-
   // Tiroirs latéraux
   sideCard: {
     position: 'absolute', width: '80%', zIndex: 101, overflow: 'hidden', borderRadius: 24,
@@ -2866,7 +2881,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 7,
     borderRadius: 20, gap: 2,
   },
-  settingsBackArrow: { fontSize: 20, lineHeight: 22 },
   settingsBackLabel: { fontSize: 15, fontFamily: 'GrandParis-Medium' },
   settingsNavTitle: { fontSize: 17, fontFamily: 'GrandParis-Bold', textAlign: 'center' },
   settingsSection: {
