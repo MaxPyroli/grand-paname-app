@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import { ThemeContext, ThemeProvider, useColors } from './theme';
 import type { ThemeColors, ThemePref } from './theme';
+import { useUIScale, rf } from './scale';
 import MapWebView, { MapWebViewRef } from './MapWebView';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
@@ -182,6 +183,7 @@ function renderInline(text: string, baseColor: string, c: ThemeColors): React.Re
 }
 
 function ChangelogContent({ content, c }: { content: string; c: ThemeColors }) {
+  const scale = useUIScale();
   const renderLine = (line: string, i: number, insideCard = false) => {
     const trimmed = line.trim();
     const isBullet = /^[*\-•]/.test(trimmed);
@@ -189,7 +191,7 @@ function ChangelogContent({ content, c }: { content: string; c: ThemeColors }) {
 
     if (isSection) {
       return (
-        <Text key={i} style={{ fontFamily: 'GrandParis-Bold', color: c.text, fontSize: 13, lineHeight: 20, marginTop: i === 0 ? 0 : 6 }}>
+        <Text key={i} style={{ fontFamily: 'GrandParis-Bold', color: c.text, fontSize: rf(13, scale), lineHeight: 20, marginTop: i === 0 ? 0 : 6 }}>
           {trimmed.slice(2, -2)}
         </Text>
       );
@@ -197,7 +199,7 @@ function ChangelogContent({ content, c }: { content: string; c: ThemeColors }) {
 
     const rawText = isBullet ? trimmed.replace(/^[*\-•]\s*/, '') : trimmed;
     return (
-      <Text key={i} style={{ fontSize: 13, lineHeight: insideCard ? 22 : 20, paddingLeft: isBullet ? 4 : 0 }}>
+      <Text key={i} style={{ fontSize: rf(13, scale), lineHeight: insideCard ? 22 : 20, paddingLeft: isBullet ? 4 : 0 }}>
         {isBullet && <Text style={{ fontFamily: 'GrandParis-Light', color: c.textSub }}>{'• '}</Text>}
         {renderInline(rawText, insideCard ? c.text : c.textSub, c)}
       </Text>
@@ -247,6 +249,8 @@ function ChangelogContent({ content, c }: { content: string; c: ThemeColors }) {
 // ─── PAGE PARAMÈTRES ─────────────────────────────────────────────────────────
 function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay, pushToken, onOpenGhostStop, onReplayWhatsNew, onTestUpdateModal, onReplayOnboarding, hasPendingUpdate, onOpenPendingUpdate }: { visible: boolean; onClose: () => void; showDebugOverlay: boolean; setShowDebugOverlay: (v: boolean) => void; pushToken: string | null; onOpenGhostStop: () => void; onReplayWhatsNew: () => void; onTestUpdateModal: () => void; onReplayOnboarding: () => void; hasPendingUpdate: boolean; onOpenPendingUpdate: () => void }) {
   const c = useColors();
+  const styles = useAppStyles();
+  const scale = useUIScale();
   const { pref, setPref, isDark, oled, setOled } = useContext(ThemeContext);
   const insets = useSafeAreaInsets();
   // Pas de <Modal> ici (voir le commentaire au-dessus de ModalBackdrop) :
@@ -326,7 +330,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
           </View>
           <Text style={[styles.changelogDate, { color: c.textSub }]}>{entry.date}</Text>
         </View>
-        <Text style={{ color: c.textSub, fontSize: 18 }}>
+        <Text style={{ color: c.textSub, fontSize: rf(18, scale) }}>
           {activeVersion === entry.version ? '˅' : '›'}
         </Text>
       </TouchableOpacity>
@@ -440,7 +444,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                 })()}
                 {THEME_OPTIONS.map(({ key, icon, label }) => (
                   <TouchableOpacity key={key} style={styles.themeOption} onPress={() => setPref(key)}>
-                    <Text style={{ fontSize: 15, backgroundColor: 'transparent' }}>{icon}</Text>
+                    <Text style={{ fontSize: rf(15, scale), backgroundColor: 'transparent' }}>{icon}</Text>
                     <Text style={[styles.themeOptionLabel, { color: pref === key ? c.text : c.textSub, backgroundColor: 'transparent' }]}>{label}</Text>
                   </TouchableOpacity>
                 ))}
@@ -502,9 +506,9 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                   ]}
                   onPress={() => Linking.openURL(item.url)}
                 >
-                  <Text style={{ fontSize: 17 }}>{item.icon}</Text>
+                  <Text style={{ fontSize: rf(17, scale) }}>{item.icon}</Text>
                   <Text style={[styles.lienLabel, { color: c.text }]}>{item.label}</Text>
-                  <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                  <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>›</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -530,7 +534,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                   }
                 }}
               >
-                <Text style={{ color: c.textSub, fontSize: 12, fontFamily: 'GrandParis-Medium' }}>
+                <Text style={{ color: c.textSub, fontSize: rf(12, scale), fontFamily: 'GrandParis-Medium' }}>
                   {showChangelog ? 'Masquer les anciennes versions' : 'Afficher les plus anciennes versions'}
                 </Text>
               </TouchableOpacity>
@@ -560,11 +564,11 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.settingsRowLabel, { color: c.text }]}>Paramètres Avancés</Text>
-                <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                <Text style={{ fontSize: rf(11, scale), color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
                   Pour les plus téméraires
                 </Text>
               </View>
-              <Text style={{ color: c.textSub, fontSize: 20 }}>
+              <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>
                 {showAdvanced ? '˅' : '›'}
               </Text>
             </TouchableOpacity>
@@ -577,7 +581,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', opacity: isDark ? 1 : 0.5 }}>
                     <View style={{ flex: 1, marginRight: 12 }}>
                       <Text style={[styles.settingsRowLabel, { color: c.text }]}>Mode sombre OLED</Text>
-                      <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                      <Text style={{ fontSize: rf(11, scale), color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
                         Tranforme le mode sombre en noir profond pour économiser la batterie sur les écrans OLED{!isDark ? ' (nécessite le thème sombre)' : ''}
                       </Text>
                     </View>
@@ -610,11 +614,11 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>Arrêt fantôme</Text>
-                    <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                    <Text style={{ fontSize: rf(11, scale), color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
                       Données fictives pour tester le moteur natif
                     </Text>
                   </View>
-                  <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                  <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>›</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.settingsCard, { backgroundColor: c.bgCard, borderColor: c.borderCard, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', opacity: pushToken ? 1 : 0.5 }]}
@@ -627,19 +631,19 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>Copier le token de notifications push</Text>
-                    <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                    <Text style={{ fontSize: rf(11, scale), color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
                       {pushToken
                         ? "Colle-le sur expo.dev/notifications pour t'envoyer un test"
                         : 'Indisponible (permission refusée, Expo Go, ou pas encore prêt)'}
                     </Text>
                   </View>
-                  <Text style={{ color: c.textSub, fontSize: 18 }}>📋</Text>
+                  <Text style={{ color: c.textSub, fontSize: rf(18, scale) }}>📋</Text>
                 </TouchableOpacity>
                 <View style={[styles.settingsCard, { backgroundColor: c.bgCard, borderColor: c.borderCard }]}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.settingsRowLabel, { color: c.text }]}>Infos de debug</Text>
-                      <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                      <Text style={{ fontSize: rf(11, scale), color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
                         Affiche le zoom et les coordonnées en direct sur la carte
                       </Text>
                     </View>
@@ -666,11 +670,11 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                       >
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.settingsRowLabel, { color: c.text }]}>⬆️ Mettre à jour Grand Paname</Text>
-                          <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                          <Text style={{ fontSize: rf(11, scale), color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
                             Une mise à jour est disponible, tu l'avais reportée
                           </Text>
                         </View>
-                        <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                        <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>›</Text>
                       </TouchableOpacity>
                     </>
                   )}
@@ -680,7 +684,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                     onPress={() => { onClose(); setTimeout(onReplayWhatsNew, 200); }}
                   >
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>Rejouer "Quoi de neuf"</Text>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                    <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>›</Text>
                   </TouchableOpacity>
                   <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
                   <TouchableOpacity
@@ -688,7 +692,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                     onPress={() => { onClose(); setTimeout(onReplayOnboarding, 200); }}
                   >
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>Rejouer le tutoriel</Text>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                    <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>›</Text>
                   </TouchableOpacity>
                   <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
                   <TouchableOpacity
@@ -697,11 +701,11 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.settingsRowLabel, { color: c.text }]}>Tester la modale de mise à jour</Text>
-                      <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                      <Text style={{ fontSize: rf(11, scale), color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
                         Simule tout le flow (prompt → "téléchargement" → prêt) sans Play Store
                       </Text>
                     </View>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                    <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>›</Text>
                   </TouchableOpacity>
                   <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
                   <TouchableOpacity
@@ -711,7 +715,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                     <Text style={[styles.settingsRowLabel, { color: c.text }]}>
                       Logs ({logs.length})
                     </Text>
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>{showLogs ? '˅' : '›'}</Text>
+                    <Text style={{ color: c.textSub, fontSize: rf(20, scale) }}>{showLogs ? '˅' : '›'}</Text>
                   </TouchableOpacity>
                   {showLogs && (
                     <>
@@ -721,11 +725,11 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                         style={{ alignSelf: 'flex-end', paddingVertical: 4, paddingHorizontal: 8,
                                  backgroundColor: c.bgSubtle, borderRadius: 6, marginBottom: 8 }}
                       >
-                        <Text style={{ fontSize: 12, color: c.textSub, fontFamily: 'GrandParis-Light' }}>Effacer</Text>
+                        <Text style={{ fontSize: rf(12, scale), color: c.textSub, fontFamily: 'GrandParis-Light' }}>Effacer</Text>
                       </TouchableOpacity>
                       <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>
                         {logs.length === 0
-                          ? <Text style={{ color: c.textSub, fontSize: 12, fontFamily: 'GrandParis-Light' }}>Aucun log.</Text>
+                          ? <Text style={{ color: c.textSub, fontSize: rf(12, scale), fontFamily: 'GrandParis-Light' }}>Aucun log.</Text>
                           : logs.map((entry, i) => {
                               const d = new Date(entry.ts);
                               const hms = d.toTimeString().slice(0, 8);
@@ -733,7 +737,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                                           : entry.level === 'WARN'  ? '#e67e22'
                                           : c.textSub;
                               return (
-                                <Text key={i} style={{ fontSize: 11, fontFamily: 'GrandParis-Light', color, marginBottom: 2 }}>
+                                <Text key={i} style={{ fontSize: rf(11, scale), fontFamily: 'GrandParis-Light', color, marginBottom: 2 }}>
                                   {hms} <Text style={{ fontFamily: 'GrandParis-Bold' }}>[{entry.level}]</Text> {entry.msg}
                                 </Text>
                               );
@@ -768,6 +772,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
 
 // ─── EASTER EGG : FEUR ───────────────────────────────────────────────────────
 function FeurModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const styles = useAppStyles();
   const player = useVideoPlayer(require('./others/feur.mp4'), p => { p.loop = false; });
   useEffect(() => {
     if (visible) { player.currentTime = 0; player.play(); }
@@ -794,6 +799,8 @@ function FeurModal({ visible, onClose }: { visible: boolean; onClose: () => void
 // ─── ÉCRAN D'ACCUEIL ─────────────────────────────────────────────────────────
 function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoisie, onOpenSettings, onClosePanel, onMapTapped, activeTab, mapRef, panelOpen, updateDownloadingBg, showDebugOverlay, gareActuelle, onQuitterVueArret, onRevenirAccueil }: AccueilProps) {
   const c = useColors();
+  const styles = useAppStyles();
+  const scale = useUIScale();
   const { isDark } = useContext(ThemeContext);
   const insets = useSafeAreaInsets();
   const [loadingGps, setLoadingGps] = useState(false);
@@ -1064,10 +1071,10 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
             backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 10, paddingVertical: 6, paddingHorizontal: 10,
           }}
         >
-          <Text style={{ color: '#fff', fontSize: 11, fontFamily: 'GrandParis-Medium' }}>
+          <Text style={{ color: '#fff', fontSize: rf(11, scale), fontFamily: 'GrandParis-Medium' }}>
             Zoom {debugInfo.zoom.toFixed(2)}
           </Text>
-          <Text style={{ color: '#fff', fontSize: 11, fontFamily: 'GrandParis-Light' }}>
+          <Text style={{ color: '#fff', fontSize: rf(11, scale), fontFamily: 'GrandParis-Light' }}>
             {debugInfo.lat.toFixed(4)}, {debugInfo.lon.toFixed(4)}
           </Text>
         </View>
@@ -1086,7 +1093,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
         >
           <View style={[styles.updateBgPill, { backgroundColor: c.bgFloat }]}>
             <ActivityIndicator size="small" color={c.accent} />
-            <Text style={{ fontFamily: 'GrandParis-Medium', fontSize: 12, color: c.text }}>Mise à jour...</Text>
+            <Text style={{ fontFamily: 'GrandParis-Medium', fontSize: rf(12, scale), color: c.text }}>Mise à jour...</Text>
           </View>
         </Animated.View>
       )}
@@ -1127,7 +1134,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
       {/* Statut de la recherche GPS par paliers, au-dessus de la barre de recherche */}
       {gpsSearchStatus && (
         <Animated.View style={[styles.gpsStatusPill, { bottom: resultsBottom, backgroundColor: c.bgFloat, borderColor: c.borderCard }]}>
-          <Text style={{ fontSize: 14, fontFamily: 'GrandParis-Medium', color: c.text, textAlign: 'center' }}>
+          <Text style={{ fontSize: rf(14, scale), fontFamily: 'GrandParis-Medium', color: c.text, textAlign: 'center' }}>
             {gpsSearchStatus}
           </Text>
         </Animated.View>
@@ -1150,7 +1157,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
                   <Text style={[styles.searchResultText, { color: c.text, flex: 1 }]}>{item.label}</Text>
                   {item.distance != null && (
                     <View style={[styles.distancePill, { backgroundColor: c.bgSubtle }]}>
-                      <Text style={{ fontSize: 11, fontFamily: 'GrandParis-Medium', color: c.textSub }}>
+                      <Text style={{ fontSize: rf(11, scale), fontFamily: 'GrandParis-Medium', color: c.textSub }}>
                         {formatDistance(item.distance)}
                       </Text>
                     </View>
@@ -1185,7 +1192,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
               </Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.boutonGpsBarre, { backgroundColor: c.bgSubtle }]} onPress={onQuitterVueArret}>
-              <Text style={{ fontSize: 18, color: c.textSub, fontWeight: '600' }}>✕</Text>
+              <Text style={{ fontSize: rf(18, scale), color: c.textSub, fontWeight: '600' }}>✕</Text>
             </TouchableOpacity>
           </>
         ) : (
@@ -1205,7 +1212,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
               )}
               {searchQuery.length > 0 && !isSearching && (
                 <TouchableOpacity style={{ position: 'absolute', right: 12 }} onPress={fermerRecherche}>
-                  <Text style={{ fontSize: 15, color: c.textSub, fontWeight: '600' }}>✕</Text>
+                  <Text style={{ fontSize: rf(15, scale), color: c.textSub, fontWeight: '600' }}>✕</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -1234,6 +1241,8 @@ const FAV_SLOT_H = FAV_ITEM_H + FAV_GAP;
 
 function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReordonnerFavoris, actif }: FavorisProps) {
   const c = useColors();
+  const styles = useAppStyles();
+  const scale = useUIScale();
   const [editMode, setEditMode] = useState(false);
   useEffect(() => { if (!actif) setEditMode(false); }, [actif]);
   const yMap = useRef(new Map<string, Animated.Value>()).current;
@@ -1283,7 +1292,7 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
         </View>
         {favoris.length > 0 && (
           <TouchableOpacity onPress={() => setEditMode(e => !e)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Text style={{ color: c.accent, fontSize: 14, fontFamily: 'GrandParis-Medium' }}>
+            <Text style={{ color: c.accent, fontSize: rf(14, scale), fontFamily: 'GrandParis-Medium' }}>
               {editMode ? 'Terminer' : 'Modifier'}
             </Text>
           </TouchableOpacity>
@@ -1343,18 +1352,18 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
                           disabled={index === 0}
                           hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
                         >
-                          <Text style={{ color: index === 0 ? c.border : c.accent, fontSize: 20 }}>↑</Text>
+                          <Text style={{ color: index === 0 ? c.border : c.accent, fontSize: rf(20, scale) }}>↑</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => handleReorder(index, index + 1)}
                           disabled={index === favoris.length - 1}
                           hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
                         >
-                          <Text style={{ color: index === favoris.length - 1 ? c.border : c.accent, fontSize: 20 }}>↓</Text>
+                          <Text style={{ color: index === favoris.length - 1 ? c.border : c.accent, fontSize: rf(20, scale) }}>↓</Text>
                         </TouchableOpacity>
                       </View>
                     ) : (
-                      <Text style={{ color: c.accent, fontSize: 20, marginLeft: 8 }}>›</Text>
+                      <Text style={{ color: c.accent, fontSize: rf(20, scale), marginLeft: 8 }}>›</Text>
                     )}
                   </TouchableOpacity>
                 </Animated.View>
@@ -1522,6 +1531,7 @@ function ModalButton({ onPress, backgroundColor, style, children }: {
 // ─── MODALE "QUOI DE NEUF" ───────────────────────────────────────────────────
 function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean; onClose: () => void; onOpenChangelog: () => void }) {
   const c = useColors();
+  const scale = useUIScale();
   const { anim, mounted } = useModalCardAnim(visible);
   // Toujours la dernière entrée de la liste (WHATSNEW est trié du plus
   // récent au plus ancien, comme CHANGELOGS) — pas un match exact sur
@@ -1540,8 +1550,8 @@ function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean
 
   const Feature = ({ emoji, title, description }: { emoji: string; title: string; description: string }) => (
     <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.accent, backgroundColor: c.bgCard, padding: 12, gap: 4 }}>
-      <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 14, color: c.text }}>{emoji}  {title}</Text>
-      <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 13, color: c.text, lineHeight: 19 }}>{description}</Text>
+      <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(14, scale), color: c.text }}>{emoji}  {title}</Text>
+      <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: rf(13, scale), color: c.text, lineHeight: 19 }}>{description}</Text>
     </View>
   );
 
@@ -1549,9 +1559,9 @@ function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean
     <ModalBackdrop mounted={mounted} anim={anim} onRequestClose={handleClose}>
       <ModalCard anim={anim} style={{ padding: 24, gap: 16 }}>
         <View style={{ gap: 8 }}>
-          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 20, color: c.text }}>✨ Quoi de neuf ?</Text>
+          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(20, scale), color: c.text }}>✨ Quoi de neuf ?</Text>
           <View style={{ backgroundColor: c.accent, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 11, color: '#fff', letterSpacing: 0.5 }}>v{entry.version}</Text>
+            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(11, scale), color: '#fff', letterSpacing: 0.5 }}>v{entry.version}</Text>
           </View>
         </View>
 
@@ -1562,7 +1572,7 @@ function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean
         </View>
 
         {entry.footer && (
-          <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 12, color: c.textSub, textAlign: 'center', lineHeight: 18 }}>
+          <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: rf(12, scale), color: c.textSub, textAlign: 'center', lineHeight: 18 }}>
             {entry.footer + '\n'}
             <Text onPress={() => { handleClose(); setTimeout(onOpenChangelog, 300); }} style={{ color: c.accent }}>
               Voir l'historique des versions →
@@ -1571,7 +1581,7 @@ function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean
         )}
 
         <ModalButton onPress={handleClose} backgroundColor={c.accent}>
-          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>C'est parti !</Text>
+          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(15, scale), color: '#fff' }}>C'est parti !</Text>
         </ModalButton>
       </ModalCard>
     </ModalBackdrop>
@@ -1590,6 +1600,7 @@ type TourStep = { key: string; emoji: string; title: string; text: string };
 
 function OnboardingTour({ visible, steps, onFinish }: { visible: boolean; steps: TourStep[]; onFinish: () => void }) {
   const c = useColors();
+  const scale = useUIScale();
   const { anim, mounted } = useModalCardAnim(visible);
   // Rebond du logo/emoji à chaque étape — seule Animated.View imbriquée dans
   // la carte, et seulement sur le petit logo/emoji (jamais sur un conteneur
@@ -1665,8 +1676,8 @@ function OnboardingTour({ visible, steps, onFinish }: { visible: boolean; steps:
           </LinearGradient>
 
           <View style={{ alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 28, color: c.text, textAlign: 'center' }}>{step.title}</Text>
-            <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 15, color: c.text, textAlign: 'center', lineHeight: 21, maxWidth: 300 }}>
+            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(28, scale), color: c.text, textAlign: 'center' }}>{step.title}</Text>
+            <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: rf(15, scale), color: c.text, textAlign: 'center', lineHeight: 21, maxWidth: 300 }}>
               {step.text}
             </Text>
           </View>
@@ -1674,14 +1685,14 @@ function OnboardingTour({ visible, steps, onFinish }: { visible: boolean; steps:
           {dots}
 
           <ModalButton onPress={suivant} backgroundColor={c.accent} style={{ paddingHorizontal: 52 }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>Suivant</Text>
+            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(15, scale), color: '#fff' }}>Suivant</Text>
           </ModalButton>
         </ModalCard>
       ) : (
         <ModalCard anim={anim} pulseKey={stepIndex}>
-          <Animated.Text style={{ fontSize: 40, transform: [{ scale: logoBounce }] }}>{step.emoji}</Animated.Text>
-          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 19, color: c.text, marginTop: 12 }}>{step.title}</Text>
-          <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 14, color: c.text, lineHeight: 20, marginTop: 6 }}>{step.text}</Text>
+          <Animated.Text style={{ fontSize: rf(40, scale), transform: [{ scale: logoBounce }] }}>{step.emoji}</Animated.Text>
+          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(19, scale), color: c.text, marginTop: 12 }}>{step.title}</Text>
+          <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: rf(14, scale), color: c.text, lineHeight: 20, marginTop: 6 }}>{step.text}</Text>
 
           <View style={{ marginTop: 2 }}>{dots}</View>
 
@@ -1697,7 +1708,7 @@ function OnboardingTour({ visible, steps, onFinish }: { visible: boolean; steps:
               }} />
             </ModalButton>
             <ModalButton onPress={suivant} backgroundColor={c.accent} style={{ flex: 1 }}>
-              <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>{isLast ? "C'est parti !" : 'Suivant'}</Text>
+              <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(15, scale), color: '#fff' }}>{isLast ? "C'est parti !" : 'Suivant'}</Text>
             </ModalButton>
           </View>
         </ModalCard>
@@ -1714,6 +1725,7 @@ function UpdateModal({ visible, mode, onAccept, onDismiss }: {
   onDismiss: () => void;
 }) {
   const c = useColors();
+  const scale = useUIScale();
   const { anim, mounted } = useModalCardAnim(visible);
   // `displayedMode` ne se met à jour que quand la modale est (re)ouverte —
   // si on suivait `mode` directement, un changement de mode simultané à la
@@ -1728,11 +1740,11 @@ function UpdateModal({ visible, mode, onAccept, onDismiss }: {
   return (
     <ModalBackdrop mounted={mounted} anim={anim}>
       <ModalCard anim={anim} style={{ padding: 24, gap: 16 }}>
-        <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 20, color: c.text }}>
+        <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(20, scale), color: c.text }}>
           {ready ? '✅ Mise à jour prête' : '⬆️ Mise à jour disponible'}
         </Text>
 
-        <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 13, color: c.text, lineHeight: 19 }}>
+        <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: rf(13, scale), color: c.text, lineHeight: 19 }}>
           {ready
             ? "Le téléchargement est terminé. Redémarre l'app pour l'installer."
             : "Une nouvelle version de Grand Paname est disponible sur le Play Store. Tu veux l'installer maintenant ?"}
@@ -1740,10 +1752,10 @@ function UpdateModal({ visible, mode, onAccept, onDismiss }: {
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <ModalButton onPress={onDismiss} backgroundColor="transparent" style={{ flex: 1, borderWidth: 1, borderColor: c.borderCard }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: c.textSub }}>Plus tard</Text>
+            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(15, scale), color: c.textSub }}>Plus tard</Text>
           </ModalButton>
           <ModalButton onPress={onAccept} backgroundColor={c.accent} style={{ flex: 1 }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>{ready ? 'Redémarrer' : 'Mettre à jour'}</Text>
+            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: rf(15, scale), color: '#fff' }}>{ready ? 'Redémarrer' : 'Mettre à jour'}</Text>
           </ModalButton>
         </View>
       </ModalCard>
@@ -1781,6 +1793,8 @@ function useAdaptiveOrientationLock() {
 function AppInner() {
   const insets = useSafeAreaInsets();
   const c = useColors();
+  const styles = useAppStyles();
+  const scale = useUIScale();
   const { isDark } = useContext(ThemeContext);
   useAdaptiveOrientationLock();
 
@@ -2494,7 +2508,7 @@ function AppInner() {
                     contentFit="contain"
                   />
                 ) : (
-                  <Text style={{ fontSize: 16 }}>🚏</Text>
+                  <Text style={{ fontSize: rf(16, scale) }}>🚏</Text>
                 )}
               </View>
               <Text style={[styles.sheetTitreGare, { color: c.text }]} numberOfLines={2}>
@@ -2517,7 +2531,7 @@ function AppInner() {
                   </View>
                 )}
                 <TouchableOpacity style={[styles.sheetBoutonFermer, { backgroundColor: c.btnBg }]} onPress={fermerPanel}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: c.textSub }}>✕</Text>
+                  <Text style={{ fontSize: rf(14, scale), fontWeight: '700', color: c.textSub }}>✕</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -2560,7 +2574,7 @@ function AppInner() {
                             borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)', marginRight: 4,
                           }}
                         >
-                          <Text style={{ color: item.chip.textColor, fontSize: 12, fontFamily: 'GrandParis-Bold' }}>{item.chip.code}</Text>
+                          <Text style={{ color: item.chip.textColor, fontSize: rf(12, scale), fontFamily: 'GrandParis-Bold' }}>{item.chip.code}</Text>
                         </TouchableOpacity>
                       )
                     )}
@@ -2574,8 +2588,8 @@ function AppInner() {
             <ReanimatedLib.View style={[{ overflow: 'hidden' }, contentAnimatedStyle]}>
             {gareActuelle?.osmOnly ? (
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-                <Text style={{ fontSize: 28, marginBottom: 12 }}>🚏</Text>
-                <Text style={{ fontSize: 15, color: c.textSub, textAlign: 'center', fontFamily: 'GrandParis' }}>
+                <Text style={{ fontSize: rf(28, scale), marginBottom: 12 }}>🚏</Text>
+                <Text style={{ fontSize: rf(15, scale), color: c.textSub, textAlign: 'center', fontFamily: 'GrandParis' }}>
                   Cet arrêt n'est pas référencé dans les données temps réel IDFM.{'\n'}Aucun horaire disponible.
                 </Text>
               </View>
@@ -2643,7 +2657,11 @@ export default function App() {
 }
 
 // ─── STYLES ───────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
+// Fonction (pas une constante statique) : dépend de `s`, le multiplicateur
+// de useUIScale() — voir scale.ts pour pourquoi. Chaque composant qui
+// consomme `styles` l'obtient via useAppStyles() (défini juste après), qui
+// mémoïse cet appel selon l'échelle courante.
+const makeStyles = (s: number) => StyleSheet.create({
   container: { flex: 1, backgroundColor: 'transparent' },
 
   // Header flottant
@@ -2655,7 +2673,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.10, shadowRadius: 8, elevation: 8, zIndex: 10,
   },
   logoApp: { width: 28, height: 28, marginRight: 8, resizeMode: 'contain' },
-  titreGrandPaname: { fontSize: 18, fontFamily: 'GrandParis-Medium' },
+  titreGrandPaname: { fontSize: rf(18, s), fontFamily: 'GrandParis-Medium' },
 
   // Bulle paramètres
   settingsBubble: {
@@ -2691,7 +2709,7 @@ const styles = StyleSheet.create({
   searchInput: {
     height: 40, borderRadius: 20,
     paddingHorizontal: 15, paddingRight: 36,
-    fontSize: 15, fontFamily: 'GrandParis-Light',
+    fontSize: rf(15, s), fontFamily: 'GrandParis-Light',
   },
 
   // Résultats
@@ -2712,28 +2730,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     borderBottomWidth: 1, paddingHorizontal: 15,
   },
-  searchResultText: { fontSize: 15, fontFamily: 'GrandParis-Medium' },
+  searchResultText: { fontSize: rf(15, s), fontFamily: 'GrandParis-Medium' },
   distancePill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   etoileAction: { padding: 10 },
 
   // Tiroir
-  titreTiroir: { fontSize: 20, fontFamily: 'GrandParis-Bold', marginBottom: 4 },
-  sousTitreTiroir: { fontSize: 13, fontFamily: 'GrandParis-Light', marginBottom: 20 },
+  titreTiroir: { fontSize: rf(20, s), fontFamily: 'GrandParis-Bold', marginBottom: 4 },
+  sousTitreTiroir: { fontSize: rf(13, s), fontFamily: 'GrandParis-Light', marginBottom: 20 },
   etatVide: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, paddingBottom: 40 },
-  etatVideEmoji: { fontSize: 44, marginBottom: 14 },
-  etatVideTitre: { fontSize: 17, fontFamily: 'GrandParis-Bold', marginBottom: 8, textAlign: 'center' },
-  etatVideDesc: { fontSize: 14, fontFamily: 'GrandParis-Light', textAlign: 'center', lineHeight: 22 },
+  etatVideEmoji: { fontSize: rf(44, s), marginBottom: 14 },
+  etatVideTitre: { fontSize: rf(17, s), fontFamily: 'GrandParis-Bold', marginBottom: 8, textAlign: 'center' },
+  etatVideDesc: { fontSize: rf(14, s), fontFamily: 'GrandParis-Light', textAlign: 'center', lineHeight: 22 },
   itemFavoriNatif: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingHorizontal: 14, height: FAV_ITEM_H, borderRadius: 14, borderWidth: 1,
     shadowColor: '#1a2a4a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2,
   },
   alignementFavori: { flex: 1, flexDirection: 'column', justifyContent: 'center' },
-  texteNomGareFavori: { fontSize: 15, fontFamily: 'GrandParis-Medium' },
-  texteVilleFavori: { fontSize: 12, fontFamily: 'GrandParis-Light', marginTop: 2 },
+  texteNomGareFavori: { fontSize: rf(15, s), fontFamily: 'GrandParis-Medium' },
+  texteVilleFavori: { fontSize: rf(12, s), fontFamily: 'GrandParis-Light', marginTop: 2 },
   favorisTitreRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 20 },
   boutonSupprimer: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#e74c3c', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  boutonSupprimerTexte: { color: '#fff', fontSize: 11, fontWeight: 'bold' as const },
+  boutonSupprimerTexte: { color: '#fff', fontSize: rf(11, s), fontWeight: 'bold' as const },
   boutonsOrdre: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 4 },
 
   // Nav bar
@@ -2751,8 +2769,8 @@ const styles = StyleSheet.create({
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
   tabPill: { width: 56, height: 28, borderRadius: 999, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   tabPillCenter: { width: 64, height: 32 },
-  tabIcon: { fontSize: 20, lineHeight: 26 },
-  tabLabel: { fontFamily: 'GrandParis-Medium', fontSize: 10 },
+  tabIcon: { fontSize: rf(20, s), lineHeight: 26 },
+  tabLabel: { fontFamily: 'GrandParis-Medium', fontSize: rf(10, s) },
 
   // Tiroirs latéraux
   sideCard: {
@@ -2785,7 +2803,7 @@ const styles = StyleSheet.create({
     width: 34, height: 34, borderRadius: 17,
     alignItems: 'center', justifyContent: 'center', marginRight: 10,
   },
-  sheetTitreGare: { flex: 1, fontSize: 18, lineHeight: 21, fontFamily: 'GrandParis-Bold', letterSpacing: 0.1, marginRight: 8 },
+  sheetTitreGare: { flex: 1, fontSize: rf(18, s), lineHeight: 21, fontFamily: 'GrandParis-Bold', letterSpacing: 0.1, marginRight: 8 },
   sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sheetBoutonAction: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   sheetBoutonFermer: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
@@ -2801,36 +2819,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 7,
     borderRadius: 20, gap: 2,
   },
-  settingsBackArrow: { fontSize: 20, lineHeight: 22 },
-  settingsBackLabel: { fontSize: 15, fontFamily: 'GrandParis-Medium' },
-  settingsNavTitle: { fontSize: 17, fontFamily: 'GrandParis-Bold', textAlign: 'center' },
+  settingsBackArrow: { fontSize: rf(20, s), lineHeight: 22 },
+  settingsBackLabel: { fontSize: rf(15, s), fontFamily: 'GrandParis-Medium' },
+  settingsNavTitle: { fontSize: rf(17, s), fontFamily: 'GrandParis-Bold', textAlign: 'center' },
   settingsSection: {
-    fontSize: 11, fontFamily: 'GrandParis-Bold', letterSpacing: 0.8,
+    fontSize: rf(11, s), fontFamily: 'GrandParis-Bold', letterSpacing: 0.8,
     marginTop: 24, marginBottom: 8, marginHorizontal: 20,
   },
   settingsCard: {
     marginHorizontal: 16, borderRadius: 16, borderWidth: 1,
     overflow: 'hidden', padding: 16,
   },
-  settingsRowLabel: { fontSize: 15, fontFamily: 'GrandParis-Medium', marginBottom: 12 },
+  settingsRowLabel: { fontSize: rf(15, s), fontFamily: 'GrandParis-Medium', marginBottom: 12 },
   themeToggle: { flexDirection: 'row', borderRadius: 12, padding: 3, gap: 2 },
   themeOption: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingVertical: 9, borderRadius: 10, backgroundColor: 'transparent',
   },
-  themeOptionLabel: { fontSize: 13, fontFamily: 'GrandParis-Medium' },
+  themeOptionLabel: { fontSize: rf(13, s), fontFamily: 'GrandParis-Medium' },
   aProposHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
   aProposLogo: { width: 44, height: 44, borderRadius: 12, resizeMode: 'contain' },
-  aProposNom: { fontSize: 16, fontFamily: 'GrandParis-Bold' },
-  aProposVersion: { fontSize: 13, fontFamily: 'GrandParis-Light', marginTop: 2 },
+  aProposNom: { fontSize: rf(16, s), fontFamily: 'GrandParis-Bold' },
+  aProposVersion: { fontSize: rf(13, s), fontFamily: 'GrandParis-Light', marginTop: 2 },
   settingsDivider: { height: 1, marginBottom: 12 },
-  aProposLigne: { fontSize: 13, fontFamily: 'GrandParis-Light', marginBottom: 5 },
+  aProposLigne: { fontSize: rf(13, s), fontFamily: 'GrandParis-Light', marginBottom: 5 },
   lienRow: {
     flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 16, gap: 12,
   },
-  lienLabel: { flex: 1, fontSize: 15, fontFamily: 'GrandParis-Medium' },
+  lienLabel: { flex: 1, fontSize: rf(15, s), fontFamily: 'GrandParis-Medium' },
   settingsFooter: {
-    fontSize: 11, fontFamily: 'GrandParis-Light', textAlign: 'center',
+    fontSize: rf(11, s), fontFamily: 'GrandParis-Light', textAlign: 'center',
     marginTop: 20, marginHorizontal: 16,
   },
   feurOverlay: {
@@ -2839,21 +2857,30 @@ const styles = StyleSheet.create({
   feurBox: {
     backgroundColor: '#fff', borderRadius: 20, padding: 24, alignItems: 'center', width: '85%',
   },
-  feurTitre: { fontSize: 52, fontFamily: 'GrandParis-Bold', marginBottom: 16, textAlign: 'center' },
+  feurTitre: { fontSize: rf(52, s), fontFamily: 'GrandParis-Bold', marginBottom: 16, textAlign: 'center' },
   feurVideo: { width: 280, height: 200, borderRadius: 12 },
-  feurHint: { marginTop: 12, color: '#888', fontSize: 13, fontFamily: 'GrandParis-Light' },
+  feurHint: { marginTop: 12, color: '#888', fontSize: rf(13, s), fontFamily: 'GrandParis-Light' },
   trainEasterEgg: { position: 'absolute', bottom: '22%', left: 0, height: 500, width: 1200, zIndex: 999 },
   codenameBadge: {
     backgroundColor: '#5e4bb6', borderRadius: 20, paddingHorizontal: 8, paddingVertical: 2,
   },
-  codenameBadgeText: { color: '#fff', fontSize: 11, fontFamily: 'GrandParis-Medium' },
+  codenameBadgeText: { color: '#fff', fontSize: rf(11, s), fontFamily: 'GrandParis-Medium' },
   changelogRow: {
     flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 16,
   },
-  changelogVersion: { fontSize: 14, fontFamily: 'GrandParis-Bold' },
-  changelogDate: { fontSize: 12, fontFamily: 'GrandParis-Light', marginTop: 2 },
+  changelogVersion: { fontSize: rf(14, s), fontFamily: 'GrandParis-Bold' },
+  changelogDate: { fontSize: rf(12, s), fontFamily: 'GrandParis-Light', marginTop: 2 },
   changelogContent: {
     paddingHorizontal: 16, paddingBottom: 14, paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
 });
+
+// Mémoïse `makeStyles(scale)` par composant appelant — un `const styles =
+// useAppStyles();` en tête de composant masque (shadowing JS classique) le
+// reste du corps de fonction n'a rien à changer, tous ses `styles.xxx`
+// existants pointent automatiquement vers la version mise à l'échelle.
+function useAppStyles() {
+  const scale = useUIScale();
+  return useMemo(() => makeStyles(scale), [scale]);
+}

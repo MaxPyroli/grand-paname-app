@@ -7,6 +7,7 @@ import { modeDepuisCommercialMode, comparerLignesParMode } from './api';
 import { GEOGRAPHIE_RER, TOPOLOGIE_LIGNES, normaliserGare } from './lignesData';
 import { GHOST_STOP_ID } from './ghostStop';
 import { MODE_ICONS } from './modeIcons';
+import { useUIScale, rf } from './scale';
 
 // Codes à une lettre RER/Transilien connus (utilisé pour repérer les bus de
 // substitution, qui reprennent le même code que la ligne lourde remplacée).
@@ -483,6 +484,8 @@ type LigneCardProps = { ligne: LigneGroupe; highlightTick?: number };
 
 const LigneCard = memo(function LigneCard({ ligne, highlightTick }: LigneCardProps) {
   const c = useColors();
+  const s = useNativeSchedulesStyles();
+  const scale = useUIScale();
   const fg = ligne.textColor;
   const glowAnim = useRef(new Animated.Value(0)).current;
 
@@ -524,7 +527,7 @@ const LigneCard = memo(function LigneCard({ ligne, highlightTick }: LigneCardPro
       </View>
       <View style={{ flex: 1, gap: 6 }}>
         {ligne.isSubstitution ? (
-          <Text style={{ fontSize: 11, fontWeight: '700', color: c.textSub }}>🚌 BUS DE REMPLACEMENT</Text>
+          <Text style={{ fontSize: rf(11, scale), fontWeight: '700', color: c.textSub }}>🚌 BUS DE REMPLACEMENT</Text>
         ) : null}
         {toutTermine ? (
           <Text style={[s.destTexte, { color: c.textSub, textAlign: 'left', paddingTop: 4 }]}>😴 Service terminé</Text>
@@ -583,6 +586,7 @@ const NativeSchedules = forwardRef<SchedulesRef, Props>(function NativeSchedules
   ref,
 ) {
   const c = useColors();
+  const s = useNativeSchedulesStyles();
   const [lignes, setLignes] = useState<LigneGroupe[] | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const isInitialLoad = useRef(true);
@@ -732,7 +736,7 @@ const NativeSchedules = forwardRef<SchedulesRef, Props>(function NativeSchedules
 
 export default memo(NativeSchedules);
 
-const s = StyleSheet.create({
+const makeStyles = (scale: number) => StyleSheet.create({
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   listContent: { padding: 10, gap: 8, paddingBottom: 74 },
   modeSeparator: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
@@ -748,16 +752,21 @@ const s = StyleSheet.create({
     borderRadius: 8, alignItems: 'center', justifyContent: 'center',
     marginTop: 2,
   },
-  badgeTexte: { fontSize: 13, fontFamily: 'GrandParis-Bold' },
+  badgeTexte: { fontSize: rf(13, scale), fontFamily: 'GrandParis-Bold' },
   // Bus/Métro
   destRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  destTexte: { flex: 1, fontSize: 13, fontFamily: 'GrandParis' },
+  destTexte: { flex: 1, fontSize: rf(13, scale), fontFamily: 'GrandParis' },
   departsRow: { flexDirection: 'row', gap: 8 },
   departItem: { alignItems: 'flex-end' },
-  tempsTexte: { fontSize: 13, fontFamily: 'GrandParis-Medium' },
-  heureTexte: { fontSize: 10, fontFamily: 'GrandParis' },
+  tempsTexte: { fontSize: rf(13, scale), fontFamily: 'GrandParis-Medium' },
+  heureTexte: { fontSize: rf(10, scale), fontFamily: 'GrandParis' },
   // RER/Train
-  dirLabel: { fontSize: 11, fontFamily: 'GrandParis-Medium', fontWeight: '700', marginBottom: 1 },
+  dirLabel: { fontSize: rf(11, scale), fontFamily: 'GrandParis-Medium', fontWeight: '700', marginBottom: 1 },
   rerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rerDest: { flex: 1, fontSize: 13, fontFamily: 'GrandParis' },
+  rerDest: { flex: 1, fontSize: rf(13, scale), fontFamily: 'GrandParis' },
 });
+
+function useNativeSchedulesStyles() {
+  const scale = useUIScale();
+  return useMemo(() => makeStyles(scale), [scale]);
+}
