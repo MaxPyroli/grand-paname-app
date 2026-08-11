@@ -1235,14 +1235,22 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
 }
 
 // ─── ÉCRAN FAVORIS ────────────────────────────────────────────────────────────
+// Valeurs "de base" (taille téléphone) : voir FavorisScreen pour la version
+// mise à l'échelle (favItemH/favSlotH) réellement utilisée au rendu.
 const FAV_ITEM_H = 72;
 const FAV_GAP    = 10;
-const FAV_SLOT_H = FAV_ITEM_H + FAV_GAP;
 
 function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReordonnerFavoris, actif }: FavorisProps) {
   const c = useColors();
   const styles = useAppStyles();
   const scale = useUIScale();
+  // Mis à l'échelle comme le texte qu'ils contiennent : sinon la carte
+  // (hauteur fixe) reste à sa taille "téléphone" pendant que
+  // texteNomGareFavori/texteVilleFavori grossissent avec l'écran, et le nom
+  // de la gare se retrouve coupé verticalement dans une carte trop petite
+  // pour lui. `FAV_GAP` grossit pareil pour garder les proportions.
+  const favItemH = rf(FAV_ITEM_H, scale);
+  const favSlotH = favItemH + rf(FAV_GAP, scale);
   const [editMode, setEditMode] = useState(false);
   useEffect(() => { if (!actif) setEditMode(false); }, [actif]);
   const yMap = useRef(new Map<string, Animated.Value>()).current;
@@ -1251,7 +1259,7 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
   const getY = (id: string): Animated.Value => {
     if (!yMap.has(id)) {
       const idx = favoris.findIndex(f => f.id === id);
-      yMap.set(id, new Animated.Value((idx >= 0 ? idx : favoris.length) * FAV_SLOT_H));
+      yMap.set(id, new Animated.Value((idx >= 0 ? idx : favoris.length) * favSlotH));
     }
     return yMap.get(id)!;
   };
@@ -1260,12 +1268,12 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
     if (isAnimating.current) return;
     favoris.forEach((f, i) => {
       const y = yMap.get(f.id);
-      if (y) y.setValue(i * FAV_SLOT_H);
-      else yMap.set(f.id, new Animated.Value(i * FAV_SLOT_H));
+      if (y) y.setValue(i * favSlotH);
+      else yMap.set(f.id, new Animated.Value(i * favSlotH));
     });
     const ids = new Set(favoris.map(f => f.id));
     yMap.forEach((_, id) => { if (!ids.has(id)) yMap.delete(id); });
-  }, [favoris]);
+  }, [favoris, favSlotH]);
 
   const handleReorder = (from: number, to: number) => {
     if (isAnimating.current || from < 0 || to < 0 || from >= favoris.length || to >= favoris.length) return;
@@ -1273,8 +1281,8 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
     const yB = getY(favoris[to].id);
     isAnimating.current = true;
     Animated.parallel([
-      Animated.timing(yA, { toValue: to   * FAV_SLOT_H, duration: 260, useNativeDriver: true }),
-      Animated.timing(yB, { toValue: from * FAV_SLOT_H, duration: 260, useNativeDriver: true }),
+      Animated.timing(yA, { toValue: to   * favSlotH, duration: 260, useNativeDriver: true }),
+      Animated.timing(yB, { toValue: from * favSlotH, duration: 260, useNativeDriver: true }),
     ]).start(() => {
       isAnimating.current = false;
       onReordonnerFavoris(from, to);
@@ -1312,11 +1320,11 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
       ) : (
         <View style={{ flex: 1 }}>
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 28, paddingBottom: 60 }}>
-            <View style={{ height: favoris.length * FAV_SLOT_H - FAV_GAP }}>
+            <View style={{ height: favoris.length * favSlotH - rf(FAV_GAP, scale) }}>
               {favoris.map((item, index) => (
                 <Animated.View
                   key={item.id}
-                  style={{ position: 'absolute', left: 0, right: 0, height: FAV_ITEM_H, transform: [{ translateY: getY(item.id) }] }}
+                  style={{ position: 'absolute', left: 0, right: 0, height: favItemH, transform: [{ translateY: getY(item.id) }] }}
                 >
                   <TouchableOpacity
                     style={[styles.itemFavoriNatif, { backgroundColor: c.bgCard, borderColor: c.borderCard }]}
@@ -2743,7 +2751,7 @@ const makeStyles = (s: number) => StyleSheet.create({
   etatVideDesc: { fontSize: rf(14, s), fontFamily: 'GrandParis-Light', textAlign: 'center', lineHeight: 22 },
   itemFavoriNatif: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 14, height: FAV_ITEM_H, borderRadius: 14, borderWidth: 1,
+    paddingHorizontal: 14, height: rf(FAV_ITEM_H, s), borderRadius: 14, borderWidth: 1,
     shadowColor: '#1a2a4a', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2,
   },
   alignementFavori: { flex: 1, flexDirection: 'column', justifyContent: 'center' },
