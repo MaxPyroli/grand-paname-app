@@ -1,27 +1,33 @@
 import { useRef, useImperativeHandle, forwardRef, useState, useEffect } from 'react';
 import { StyleSheet, View, ActivityIndicator } from 'react-native';
 import { WebView } from 'react-native-webview';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MODE_ICONS } from './modeIcons';
 import { GRANDPARIS_BOLD_BASE64 } from './assets/grandParisBoldBase64';
 import { CARTO_API_KEY } from './constants';
+import { LEAFLET_JS, LEAFLET_CSS } from './leafletInline';
 
-function getMapHTML(isDark: boolean) {
+const CLE_VERRE = '@gp_verre_memoire';
+
+function getMapHTML(isDark: boolean, oled: boolean) {
   const iconsJson = JSON.stringify(MODE_ICONS);
-  const bg = isDark ? '#031a3a' : '#eef2f7';
+  const bg = isDark ? (oled ? '#000000' : '#031a3a') : '#eef2f7';
   // CARTO a fermé l'accès anonyme à ces tuiles (basemaps.cartocdn.com) et
   // exige désormais une clé API + le préfixe /rastertiles/ dans l'URL (les
   // anciennes URLs, encore documentées un peu partout, renvoient une tuile
   // "API key required" à la place du fond de carte).
+  // « v=… » : version du style des tuiles (voir `setTheme` plus bas, même valeur). Changer cette valeur force tous les
+  // appareils à retélécharger les tuiles une fois, au lieu de garder l'ancien style en cache jusqu'à 180 jours.
   const tileUrl = isDark
-    ? `https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`
-    : `https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`;
+    ? `https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}&v=20261117`
+    : `https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}&v=20261117`;
   return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>${LEAFLET_CSS}</style>
+  <script>${LEAFLET_JS}</script>
   <style>
     /* Police embarquée en base64 (pas de fichier local accessible depuis la
        WebView) pour que les indices de lignes matchent la police du reste de
@@ -453,7 +459,12 @@ function getMapHTML(isDark: boolean) {
     _flyToCluster(allPts,_lastMain);
   }
 
+  // Tracés des lignes dessinés sur un SEUL canvas (et non en SVG, le mode par défaut, qui clignotait au zoom dans la
+  // WebView Android). « padding » : on dessine aussi un demi-écran autour de la vue, pour qu'en dézoomant les lignes soient
+  // déjà là au lieu d'apparaître après coup.
+  var rendTraces=null;
   function setTransportData(data){
+    if(!rendTraces) rendTraces=L.canvas({padding:0.5});
     transportLines.forEach(function(l){map.removeLayer(l);});
     transportStops.forEach(function(m){map.removeLayer(m);});
     transportLines=[];transportStops=[];
@@ -466,7 +477,7 @@ function getMapHTML(isDark: boolean) {
       var weight=(l.mode==='RER'||l.mode==='TRAIN')?4:(l.mode==='METRO')?2.5:1.5;
       l.coords.forEach(function(seg){
         if(seg&&seg.length>=2){
-          transportLines.push(L.polyline(seg,{color:color,weight:weight,opacity:1}).addTo(map));
+          transportLines.push(L.polyline(seg,{color:color,weight:weight,opacity:1,renderer:rendTraces,interactive:false}).addTo(map));
         }
       });
     });
@@ -482,7 +493,54 @@ function getMapHTML(isDark: boolean) {
   // plutôt que par un flou natif qui recopie la WebView dans un calque et la
   // fait planter. Un rectangle flou par surface flottante de l'app, placé aux
   // coordonnées envoyées par le natif (px CSS = dp). Pas de backtick ici.
+  // Rotation : l'app ne connaît les nouvelles positions que 100 à 150 ms après que la carte a changé de taille. La carte
+  // garde donc les positions de chaque largeur d'écran et les repose ELLE-MÊME dès son redimensionnement ; pendant que
+  // l'app re-mesure, les positions intermédiaires (parfois encore celles de l'ancienne orientation) ne sont pas affichées.
+  // Surface jamais vue à cette largeur : masquée le temps de la stabilisation, puis réaffichée en fondu.
+  var gMemoire={}, gDernier=[], gLargeur=window.innerWidth, gAttente=null, gAvant={}, gAffiche=[], gSauve=null;
   function setGlassRects(list){
+    gDernier=list;
+    if(!gAttente) poserVerre(list);
+    else afficherVerre(provisoire(list));
+  }
+  // Mémoire gardée par l'app d'un lancement à l'autre : la première rotation en profite aussi.
+  function chargerVerreMemoire(m){ for(var k in m){ if(!gMemoire[k]) gMemoire[k]=m[k]; } }
+  function forme(r){ return [r.x,r.y,r.w,r.h,r.b].join(','); }
+  // Pendant la stabilisation : la position mémorisée si on l'a. Sinon (jamais vue à cette largeur), la position reçue
+  // dès qu'elle DIFFÈRE de celle d'avant la rotation (donc re-mesurée) ; tant qu'elle est identique, masquée.
+  function provisoire(list){
+    var connus=gMemoire[gLargeur]||{};
+    return list.map(function(r){
+      var m=connus[r.id];
+      if(m) return copieRect(m,{op:r.op,anim:false,fo:false});
+      if(gAvant[r.id]!==undefined && gAvant[r.id]!==forme(r)) return copieRect(r,{anim:false,fo:true});
+      return copieRect(r,{op:0,anim:false,fo:false});
+    });
+  }
+  function copieRect(r, plus){ var o={}, k; for(k in r) o[k]=r[k]; for(k in plus) o[k]=plus[k]; return o; }
+  window.addEventListener('resize',function(){
+    if(window.innerWidth===gLargeur) return;
+    gLargeur=window.innerWidth;
+    gAvant={}; gAffiche.forEach(function(r){ gAvant[r.id]=forme(r); });
+    if(gAttente) clearTimeout(gAttente);
+    gAttente=setTimeout(function(){
+      gAttente=null;
+      poserVerre(gDernier.map(function(r){ return copieRect(r,{fo:true,anim:false}); }));
+    },400);
+    afficherVerre(provisoire(gDernier));
+  });
+
+  // Positions reçues de l'app en situation stable : affichées et mémorisées pour cette largeur.
+  function poserVerre(list){
+    var m=gMemoire[window.innerWidth]||(gMemoire[window.innerWidth]={});
+    list.forEach(function(r){ m[r.id]=r; });
+    afficherVerre(list);
+    if(gSauve) clearTimeout(gSauve);
+    gSauve=setTimeout(function(){ window.ReactNativeWebView.postMessage(JSON.stringify({type:'verreMemoire',m:gMemoire})); },1500);
+  }
+
+  function afficherVerre(list){
+    gAffiche=list;
     var host=document.getElementById('glass'); var seen={};
     var CB='cubic-bezier(0.22,1,0.36,1)';
     list.forEach(function(r){
@@ -491,7 +549,7 @@ function getMapHTML(isDark: boolean) {
       var neuf=false;
       if(!el){ el=document.createElement('div'); el.id='gl_'+r.id; el.className='gl'; host.appendChild(el); neuf=true; }
       var d=r.d||450;
-      el.style.transition=(r.anim&&!neuf)?('transform '+d+'ms '+CB+', bottom '+d+'ms '+CB+', opacity '+d+'ms linear'):'none';
+      el.style.transition=r.fo?'opacity 260ms ease-out':((r.anim&&!neuf)?('transform '+d+'ms '+CB+', bottom '+d+'ms '+CB+', opacity '+d+'ms linear'):'none');
       el.style.opacity=(r.op==null)?'1':String(r.op);
       el.style.left=r.x+'px';
       el.style.top=(r.y==null)?'auto':r.y+'px';
@@ -509,23 +567,36 @@ function getMapHTML(isDark: boolean) {
     });
   }
 
-  function setTheme(isDark){
+  function setTheme(isDark, oled){
+    var fondCarte = isDark ? (oled ? '#000000' : '#031a3a') : '#eef2f7';
+    var fondPuce = oled ? '#0a0a0a' : '#010e26';
     var url = isDark
-      ? 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}';
+      // « v=… » : version du style des tuiles. CARTO a changé son style le 26/10/2026 mais ses anciennes tuiles restent dans le
+      // cache de la WebView jusqu'à 180 jours : on voyait des rectangles de l'ancien style (fin et discret) à côté du
+      // nouveau (épais et vif). Changer cette valeur force tous les appareils à retélécharger les tuiles une fois.
+      ? 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}&v=20261117'
+      : 'https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}&v=20261117';
     if(window._tileLayer){ map.removeLayer(window._tileLayer); }
     window._tileLayer = L.tileLayer(url,{maxZoom:19,subdomains:'abcd'}).addTo(map);
-    document.body.style.background = isDark ? '#031a3a' : '#eef2f7';
-    document.getElementById('map').style.background = isDark ? '#031a3a' : '#eef2f7';
+    document.body.style.background = fondCarte;
+    document.getElementById('map').style.background = fondCarte;
     var s = document.getElementById('_gp_dots');
     if(!s){ s=document.createElement('style'); s.id='_gp_dots'; document.head.appendChild(s); }
     s.textContent = isDark
-      ? 'img.leaflet-tile{filter:sepia(0.9) hue-rotate(180deg) saturate(2.5) brightness(2.2)!important}'
+      // Teinte bleue de la carte sombre, posée UNE fois sur tout le fond de carte (couche leaflet-tile-pane) et non sur chaque
+      // tuile (le défaut de la carte coupée en deux venait en réalité du cache, voir plus bas). Valeurs adoucies le 17/11 : 2,5 / 2,2 donnait un rendu fluo ; 1,8 / 1,6 donne un bleu marine sobre. Le 27/11, blancs adoucis (« ça pique les yeux ») : luminosité 1,45 puis contraste 0,88, qui abaisse les clairs (~ -14 %) en laissant les fonds sombres comme avant.
+      // OLED : le contraste (1,12) sans surluminosité rend le fond des tuiles (#0a0a0a) NOIR PUR et garde des rues bleutées
+      // discrètes (mesuré sur une tuile de Paris : fond #000003, rue principale #405271, contre #1c1f24 et #6a7ea2 en sombre).
+      // Sombre classique : BLEU NUIT du thème. Le premier contraste (0,75) relève le fond presque noir en gris AVANT la teinte,
+      // qui peut alors le colorer (mesuré : fond #020d22, proche du fond des écrans #010e26, rues #243d67 ; assombri à la demande ; l'ancien réglage donnait un gris #1c1f24).
+      ? '.leaflet-tile-pane{filter:' + (oled
+          ? 'sepia(0.9) hue-rotate(180deg) saturate(1.8) brightness(1) contrast(1.12)'
+          : 'contrast(0.8) sepia(0.8) hue-rotate(180deg) saturate(3.5) brightness(0.7) contrast(1.15)') + '!important}'
         + '.n-icon{filter:invert(1)!important}'
-        + '.n-wrap{background:#010e26!important;border-color:rgba(90,179,245,0.3)!important}'
-        + '.sp-badge{background:#010e26!important;border-color:rgba(90,179,245,0.3)!important}'
+        + '.n-wrap{background:' + fondPuce + '!important;border-color:rgba(90,179,245,0.3)!important}'
+        + '.sp-badge{background:' + fondPuce + '!important;border-color:rgba(90,179,245,0.3)!important}'
         + '.map-tail{border-top-color:rgba(90,179,245,0.3)!important}'
-        + '.map-tail::after{border-top-color:#010e26!important}'
+        + '.map-tail::after{border-top-color:' + fondPuce + '!important}'
         + '.exit-pin{stroke:rgba(255,255,255,0.75)!important;stroke-width:1.5px!important}'
       : '.n-icon{filter:none!important}'
         + '.n-wrap{background:#ffffff!important;border-color:rgba(0,0,0,0.12)!important}'
@@ -765,7 +836,7 @@ export type MapWebViewRef = {
   setNearbyStops: (stops: NearbyStopMarker[]) => void;
   recenterActiveStation: () => void;
   clearCache: () => void;
-  setGlassRects: (rects: Array<{ id: string; x: number; y?: number; w: number; h?: number; b?: number; r: number | string; o?: string; tx?: number; anim?: boolean; d?: number; nf?: boolean; op?: number }>) => void;
+  setGlassRects: (rects: Array<{ id: string; x: number; y?: number; w: number; h?: number; b?: number; r: number | string; o?: string; tx?: number; anim?: boolean; d?: number; nf?: boolean; op?: number; fo?: boolean }>) => void;
 };
 
 type Props = {
@@ -775,17 +846,21 @@ type Props = {
   onFollowExited?: () => void;
   onReady?: () => void;
   isDark?: boolean;
+  oled?: boolean;
 };
 
-const MapWebView = forwardRef<MapWebViewRef, Props>(({ onStationSelected, onViewportChanged, onMapTapped, onFollowExited, onReady, isDark }, ref) => {
+const MapWebView = forwardRef<MapWebViewRef, Props>(({ onStationSelected, onViewportChanged, onMapTapped, onFollowExited, onReady, isDark, oled }, ref) => {
+  // Lu par `setTheme`, y compris quand il est appelé de l'extérieur (au chargement de la carte).
+  const oledRef = useRef(!!oled);
+  oledRef.current = !!oled;
   const wvRef = useRef<WebView>(null);
-  const [htmlSource] = useState(() => ({ html: getMapHTML(isDark ?? false) }));
+  const [htmlSource] = useState(() => ({ html: getMapHTML(isDark ?? false, !!oled) }));
   const isMounted = useRef(false);
 
   useEffect(() => {
     if (!isMounted.current) { isMounted.current = true; return; }
-    wvRef.current?.injectJavaScript(`setTheme(${isDark ?? false});true;`);
-  }, [isDark]);
+    wvRef.current?.injectJavaScript(`setTheme(${isDark ?? false}, ${oledRef.current});true;`);
+  }, [isDark, oled]);
 
   useImperativeHandle(ref, () => ({
     setUserLocation: (lat, lon) => {
@@ -801,7 +876,7 @@ const MapWebView = forwardRef<MapWebViewRef, Props>(({ onStationSelected, onView
       wvRef.current?.injectJavaScript(`clearActiveStation();true;`);
     },
     setTheme: (isDark) => {
-      wvRef.current?.injectJavaScript(`setTheme(${isDark});true;`);
+      wvRef.current?.injectJavaScript(`setTheme(${isDark}, ${oledRef.current});true;`);
     },
     flyTo: (lat, lon) => {
       wvRef.current?.injectJavaScript(`flyToStation(${lat},${lon});true;`);
@@ -842,9 +917,15 @@ const MapWebView = forwardRef<MapWebViewRef, Props>(({ onStationSelected, onView
         originWhitelist={['*']}
         javaScriptEnabled={true}
         startInLoadingState={true}
-        onLoadEnd={onReady}
+        onLoadEnd={() => {
+          // Positions du verre mémorisées (portrait et paysage) : rendues à la carte avant la première rotation.
+          AsyncStorage.getItem(CLE_VERRE)
+            .then(v => { if (v) wvRef.current?.injectJavaScript(`chargerVerreMemoire(${v});true;`); })
+            .catch(() => {});
+          onReady?.();
+        }}
         renderLoading={() => (
-          <View style={[styles.loader, { backgroundColor: isDark ? '#031a3a' : '#eef2f7' }]}>
+          <View style={[styles.loader, { backgroundColor: isDark ? (oled ? '#000000' : '#031a3a') : '#eef2f7' }]}>
             <ActivityIndicator size="large" color="#3498db" />
           </View>
         )}
@@ -855,6 +936,7 @@ const MapWebView = forwardRef<MapWebViewRef, Props>(({ onStationSelected, onView
             if (d.type === 'viewportChanged') onViewportChanged?.(d.lat, d.lon, d.zoom, d.radius ?? 1000);
             if (d.type === 'mapTapped') onMapTapped?.();
             if (d.type === 'followModeExited') onFollowExited?.();
+            if (d.type === 'verreMemoire') AsyncStorage.setItem(CLE_VERRE, JSON.stringify(d.m)).catch(() => {});
           } catch {}
         }}
       />

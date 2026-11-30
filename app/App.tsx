@@ -7,12 +7,11 @@ import {
 } from 'react-native';
 import { ThemeContext, ThemeProvider, useColors } from './theme';
 import type { ThemeColors, ThemePref } from './theme';
-import { useIsWideLayout } from './responsive';
 import MapWebView, { MapWebViewRef } from './MapWebView';
 import { WebView } from 'react-native-webview';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaView, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -35,13 +34,26 @@ import { useAudioPlayer } from 'expo-audio';
 import NativeSchedules, { type SchedulesRef } from './NativeSchedules';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedLib, { useSharedValue, useDerivedValue, useAnimatedStyle, withSpring, runOnJS, useFrameCallback } from 'react-native-reanimated';
-import { registerForPushNotificationsAsync } from './notifications';
+import { registerForPushNotificationsAsync, ecouterToucherAlerteTrafic, ecouterAlerteTraficRecue, type AlerteRecue } from './notifications';
+import { NotifCentre } from './NotifCentre';
+import { TutoGuide } from './TutoGuide';
+import { refCible } from './tutoCibles';
+import type { EtapeId } from './tuto';
+import { BlurTargetContext, CoucheSurface, autoriserFlouSurface, useSurfaceVerre, useTexteSurAccent } from './surface';
+import { notifier, fermerNotif, notifDAlerte } from './notifs';
+import { NAV_BAR_BOTTOM, NAV_BAR_HEIGHT } from './layout';
+import { useGeometrieBarres } from './responsive';
 import { PanelLayout, panelCardStyle, panelChipStyle, PANEL_CARD_RADIUS } from './PanelLayout';
-import { PanelHeader, PanelPillAction } from './PanelHeader';
+import { PanelPillAction } from './PanelHeader';
 import { PanelEmptyState } from './PanelEmptyState';
-import { Icon, IconAccueilCouleur, IconFavorisCouleur, IconInfoTraficCouleur, IconPositionCouleur } from './Icon';
+import ScannerScreen from './ScannerScreen';
+import { FullPageModal } from './FullPageModal';
+import { Icon, IconScannerNavigoCouleur, IconAccueilCouleur, IconFavorisCouleur, IconInfoTraficCouleur, IconPositionCouleur } from './Icon';
 import TraficScreen from './TraficScreen';
+import { MaskedView, GardeMasque } from './ListeFondue';
 import { FadeBottom, FadeTop, hexToRgba, FONDU_HAUT, FONDU_BAS } from './Fade';
+import { Carte, Chevron, ChevronDepliant, Depliant, LigneReglage, Interrupteur, Tuile, Tuiles, Selecteur, PageReglages } from './reglages/composants';
+import PageNotifications, { useResumeNotifs } from './reglages/PageNotifications';
 import { definirRect, retirerRect, definirOrigine, definirEnvoyeur, renvoyerVerre } from './verreWeb';
 import type { RectVerre } from './verreWeb';
 // Import de type uniquement : pas de require() exécuté au chargement du bundle.
@@ -53,20 +65,21 @@ import type SpInAppUpdatesType from 'sp-react-native-in-app-updates';
 import type { AndroidUpdateType, AndroidInstallStatus } from 'sp-react-native-in-app-updates';
 
 // ─── CONSTANTES DE LAYOUT ────────────────────────────────────────────────────
-const NAV_BAR_BOTTOM = 16;
-const NAV_BAR_HEIGHT = 58;
+// NAV_BAR_BOTTOM / NAV_BAR_HEIGHT viennent de layout.ts (partagées avec les pages plein écran).
 const SEARCH_BAR_HEIGHT = 52;
-const SEARCH_BAR_BOTTOM = NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 10;
 // En layout large, le tiroir permanent est plus étroit que sur téléphone
 // (420, voir sideCard) — il reste affiché en continu plutôt que de passage,
 // autant laisser plus de place visible à la carte derrière lui.
-const WIDE_PANEL_WIDTH = 340;
+// Largeur maximale des tiroirs Favoris / Trafic (82 % de l'écran en portrait, plafonné en paysage ou sur grand écran).
+const LARGEUR_MAX_TIROIR = 400;
+const LARGEUR_MAX_TIROIR_PAYSAGE = 340;   // plus étroits en paysage : la carte garde de la place
+// Largeur maximale du volet des horaires en portrait. En paysage le volet prend EXACTEMENT la position et la largeur de la barre de recherche (à droite, voir `useGeometrieBarres`).
+const LARGEUR_MAX_VOLET = 460;
 // La carte reste toujours plein écran (voir AccueilScreen) — cette valeur
 // ne sert qu'à confiner les CONTRÔLES flottants (recherche, barre de nav...)
 // à la zone non recouverte par le tiroir, pour qu'ils ne s'affichent pas
 // par-dessus lui (zIndex plus élevé). Largeur du tiroir + sa marge au bord
 // (12) + un espace avant les contrôles (12).
-const WIDE_PANEL_INSET = WIDE_PANEL_WIDTH + 24;
 
 // Étoile favoris avec petit retour visuel à l'ajout (pas au retrait) : un
 // "pop" du trait + un halo jaune qui grossit et s'estompe, pour qu'ajouter
@@ -238,7 +251,36 @@ function ChangelogContent({ content, c }: { content: string; c: ThemeColors }) {
 }
 
 // ─── PAGE PARAMÈTRES ─────────────────────────────────────────────────────────
-function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay, flouActif, setFlouActif, pushToken, onOpenGhostStop, onReplayWhatsNew, onTestUpdateModal, onReplayOnboarding, hasPendingUpdate, onOpenPendingUpdate, onClearMapCache, onReportBug }: { visible: boolean; onClose: () => void; showDebugOverlay: boolean; setShowDebugOverlay: (v: boolean) => void; flouActif: boolean; setFlouActif: (v: boolean) => void; pushToken: string | null; onOpenGhostStop: () => void; onReplayWhatsNew: () => void; onTestUpdateModal: () => void; onReplayOnboarding: () => void; hasPendingUpdate: boolean; onOpenPendingUpdate: () => void; onClearMapCache: () => void; onReportBug: () => void }) {
+// Boutons « Tester les notifications » du Débogage : chaque forme et chaque cas du moteur (voir notifs.ts).
+const TESTS_NOTIFS: { libelle: string; lancer: () => void }[] = (() => {
+  const rien = () => {};
+  const perturbe = () => notifier(notifDAlerte({ ligneId: 'test-m9', ligneTitre: 'Métro 9 : trafic perturbé', titre: 'Un train stationne à Nation vers Mairie de Montreuil.', niveau: 'perturbe' }, rien));
+  const interrompu = () => notifier(notifDAlerte({ ligneId: 'test-rera', ligneTitre: 'RER A : trafic interrompu', titre: 'Trafic interrompu entre La Défense et Poissy dans les 2 sens.', niveau: 'interrompu' }, rien));
+  const bus = () => notifier(notifDAlerte({ ligneId: 'test-bus', ligneTitre: 'Bus 104 : trafic perturbé', titre: 'Arrêts non desservis en raison de travaux.', niveau: 'perturbe' }, rien));
+  const maj = () => notifier({ forme: 'carte', type: 'info', titre: 'Mise à jour prête', texte: "Touche pour redémarrer l'app.", cle: 'test-maj', onPress: rien });
+  const succes = () => notifier({ type: 'succes', titre: 'Cache de la carte vidé', cle: 'test-succes' });
+  const attention = () => notifier({ type: 'attention', titre: 'Autorisation de localisation refusée', icone: 'position', cle: 'test-attention' });
+  const erreur = () => notifier({ type: 'erreur', titre: 'Pas de connexion internet', cle: 'test-erreur' });
+  const choix = () => notifier({ forme: 'choix', type: 'info', titre: 'Nouvelle version disponible', texte: "Elle se télécharge pendant que tu utilises l'app.", cle: 'test-choix', actions: [{ libelle: 'Plus tard' }, { libelle: 'Mettre à jour', principal: true, onPress: succes }] });
+  return [
+    { libelle: 'Perturbation', lancer: perturbe },
+    { libelle: 'Interruption', lancer: interrompu },
+    { libelle: 'Bus', lancer: bus },
+    { libelle: 'Carte info', lancer: maj },
+    { libelle: 'Pilule succès', lancer: succes },
+    { libelle: 'Pilule attention', lancer: attention },
+    { libelle: 'Pilule erreur', lancer: erreur },
+    { libelle: 'Téléchargement', lancer: () => { notifier({ cle: 'test-telechargement', titre: 'Mise à jour...', chargement: true, duree: null }); setTimeout(() => fermerNotif('test-telechargement'), 6000); } },
+    { libelle: 'Avec boutons', lancer: choix },
+    // File d'attente : trois cartes s'empilent, puis l'interruption passe devant et pousse les autres au fond.
+    { libelle: "File d'attente", lancer: () => { perturbe(); maj(); bus(); setTimeout(interrompu, 1500); } },
+  ];
+})();
+
+const SOUS_PAGES = ['notifications', 'historique', 'avance'] as const;
+type SousPage = typeof SOUS_PAGES[number];
+type PageParametres = 'principal' | SousPage;
+function SettingsModal({ pageDemandee, retourRef, onAjouterLigne, cibleFlouRef, onCibleFlou, visible, onClose, showDebugOverlay, setShowDebugOverlay, flouActif, setFlouActif, scannerBeta, setScannerBeta, pushToken, onOpenGhostStop, onReplayWhatsNew, onTestUpdateModal, onReplayOnboarding, hasPendingUpdate, onOpenPendingUpdate, onClearMapCache, onReportBug }: { pageDemandee: PageParametres; retourRef: React.MutableRefObject<() => boolean>; onAjouterLigne: () => void; cibleFlouRef: React.RefObject<View | null>; onCibleFlou: (prete: boolean) => void; visible: boolean; onClose: () => void; showDebugOverlay: boolean; setShowDebugOverlay: (v: boolean) => void; flouActif: boolean; setFlouActif: (v: boolean) => void; scannerBeta: boolean; setScannerBeta: (v: boolean) => void; pushToken: string | null; onOpenGhostStop: () => void; onReplayWhatsNew: () => void; onTestUpdateModal: () => void; onReplayOnboarding: () => void; hasPendingUpdate: boolean; onOpenPendingUpdate: () => void; onClearMapCache: () => void; onReportBug: () => void }) {
   const c = useColors();
   const { pref, setPref, isDark, oled, setOled } = useContext(ThemeContext);
   const insets = useSafeAreaInsets();
@@ -250,12 +292,63 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
   // modales "maison" (voir useModalCardAnim), en glissant depuis le bas.
   const { height: winH } = useWindowDimensions();
   const { anim: slideAnim, mounted } = useModalCardAnim(visible, true);
-  // Thème sombre : l'ombre claire des cartes est invisible, on la renforce (noire, plus large).
-  const ombreCarte = isDark ? { shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8 } : null;
+  useEffect(() => { onCibleFlou(visible && mounted); }, [visible, mounted]);
+  // Pages des paramètres. La page principale reste en place et les sous-pages, opaques, glissent par-dessus. Elles sont
+  // CONSTRUITES À L'AVANCE, hors de l'écran, juste après l'ouverture des paramètres : au toucher il n'y a plus qu'à les
+  // faire glisser. Les construire à ce moment-là retardait le départ de 0,3 à 0,4 s (mesuré en vidéo). Chacune a sa
+  // propre valeur animée, lancée AVANT de changer l'état de l'écran. Aucun fondu : Android dessine mal les ombres en
+  // transparence.
+  const pageDirecte = pageDemandee === 'principal' ? null : pageDemandee;
+  const [sousPage, setSousPage] = useState<SousPage | null>(pageDirecte);
+  const [prets, setPrets] = useState<SousPage[]>(pageDirecte ? [pageDirecte] : []);
+  const glissements = useRef<Record<SousPage, Animated.Value>>({
+    notifications: new Animated.Value(pageDirecte === 'notifications' ? 1 : 0),
+    historique: new Animated.Value(pageDirecte === 'historique' ? 1 : 0),
+    avance: new Animated.Value(pageDirecte === 'avance' ? 1 : 0),
+  }).current;
+  const recul = useRef(Animated.add(Animated.add(glissements.notifications, glissements.historique), glissements.avance)).current;
+  const { width: largeurPage } = useWindowDimensions();
+  // Même ressort que les vues du volet Trafic.
+  const glisser = (p: SousPage, vers: 0 | 1) => Animated.spring(glissements[p], { toValue: vers, damping: 15, stiffness: 120, mass: 0.5, overshootClamping: true, useNativeDriver: true });
+  const attendue = useRef<SousPage | null>(null);   // demandée avant d'être construite
+  const allerA = (p: PageParametres) => {
+    if (p === 'principal') {
+      if (sousPage) glisser(sousPage, 0).start();
+      attendue.current = null;
+      setSousPage(null);
+      return;
+    }
+    if (prets.includes(p)) glisser(p, 1).start();
+    else { attendue.current = p; setPrets(avant => [...avant, p]); }
+    setSousPage(p);
+  };
+  // Pas encore prête (touchée très vite) : elle part dès qu'elle est dessinée.
+  useEffect(() => {
+    const p = attendue.current;
+    if (!p || !prets.includes(p)) return;
+    attendue.current = null;
+    const image = requestAnimationFrame(() => glisser(p, 1).start());
+    return () => cancelAnimationFrame(image);
+  }, [prets]);
+  // À chaque ouverture : directement sur la page demandée ; les autres sont préparées une à une après le glissement
+  // d'ouverture, pour ne pas le ralentir.
+  useEffect(() => {
+    if (!visible) return;
+    const directe = pageDemandee === 'principal' ? null : pageDemandee;
+    SOUS_PAGES.forEach(p => { glissements[p].stopAnimation(); glissements[p].setValue(p === directe ? 1 : 0); });
+    attendue.current = null;
+    setSousPage(directe);
+    setPrets(directe ? [directe] : []);
+    const minuteurs = SOUS_PAGES.map((p, i) => setTimeout(() => setPrets(avant => (avant.includes(p) ? avant : [...avant, p])), 450 + i * 180));
+    return () => minuteurs.forEach(clearTimeout);
+  }, [visible, pageDemandee]);
+  retourRef.current = () => { if (!sousPage) return false; allerA('principal'); return true; };
+  const resumeNotifs = useResumeNotifs();
   const [showLogs, setShowLogs] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>(() => logger.get());
   useEffect(() => { const unsub = logger.subscribe(() => setLogs(logger.get())); return () => { unsub(); }; }, []);
   const [devMode, setDevMode] = useState(false);
+  const ombreCarte = isDark ? { shadowColor: '#000', shadowOpacity: 0.55, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8 } : null;
   useEffect(() => {
     AsyncStorage.getItem('@gp_dev_mode').then(v => { if (v === '1') setDevMode(true); });
   }, []);
@@ -277,10 +370,6 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
     return () => devLogoSpinLoopRef.current?.stop();
   }, [devMode, visible]);
   const devLogoSpinDeg = devLogoSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
-  const [showChangelog, setShowChangelog] = useState(false);
-  const changelogAnim = useRef(new Animated.Value(0)).current;
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const advancedAnim = useRef(new Animated.Value(0)).current;
   // Taille du cache de tuiles de la WebView (dossier interne de Chromium), lue
   // à l'ouverture des paramètres avancés et après chaque vidage.
   const [octetsCache, setOctetsCache] = useState<number | null>(null);
@@ -292,7 +381,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
       setOctetsCache(null);
     }
   }, []);
-  useEffect(() => { if (showAdvanced) rafraichirTailleCache(); }, [showAdvanced, rafraichirTailleCache]);
+  useEffect(() => { if (sousPage === 'avance') rafraichirTailleCache(); }, [sousPage, rafraichirTailleCache]);
   const formaterOctets = (o: number) =>
     o >= 1024 * 1024 ? `${(o / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo` : `${Math.round(o / 1024)} Ko`;
   // Petite animation au vidage : un balai balaie le chiffre, qui décompte
@@ -314,10 +403,10 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
       rafraichirTailleCache();
     });
   };
+  // Notes de la dernière version, dépliables sur la page principale. Repliées à chaque ouverture des paramètres.
+  const [notesDepliees, setNotesDepliees] = useState(false);
   const [activeVersion, setActiveVersion] = useState<string | null>(null);
   const contentAnim = useRef(new Animated.Value(0)).current;
-
-  const [toggleWidth, setToggleWidth] = useState(0);
 
   const toggleVersion = (version: string) => {
     if (activeVersion === version) {
@@ -398,107 +487,48 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
     }).start(() => setTrainVisible(false));
   }
 
-  const THEME_OPTIONS: { key: ThemePref; icon: string; label: string }[] = [
-    { key: 'auto',  icon: '🌐', label: 'Système' },
-    { key: 'light', icon: '☀️', label: 'Clair'  },
-    { key: 'dark',  icon: '🌙', label: 'Sombre' },
-  ];
-  const cursorAnim = useRef(new Animated.Value(THEME_OPTIONS.findIndex(o => o.key === pref))).current;
-  useEffect(() => {
-    const idx = THEME_OPTIONS.findIndex(o => o.key === pref);
-    Animated.spring(cursorAnim, { toValue: idx, useNativeDriver: true, tension: 280, friction: 22 }).start();
-  }, [pref]);
-
-  const LIENS = [
-    { icon: '💬', label: 'Chaîne WhatsApp', url: 'https://whatsapp.com/channel/0029VbCSkQt5vKA7MojdZH3N' },
-    { icon: '🐛', label: 'Signaler un bug',      url: BUG_FORM_URL, action: onReportBug },
-    { icon: '✉️',  label: 'Contact',              url: 'mailto:contact@grandpaname.fun' },
-  ];
-
   if (!mounted) return null;
+
+  const basculerModeDev = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const newVal = !devMode;
+    setDevMode(newVal);
+    AsyncStorage.setItem('@gp_dev_mode', newVal ? '1' : '0').catch(() => {});
+    if (Platform.OS === 'android') {
+      ToastAndroid.show(newVal ? '🛠️ Mode dev activé' : '🛠️ Mode dev désactivé', ToastAndroid.SHORT);
+    }
+  };
+  const toucherVersion = () => {
+    const next = versionTaps + 1;
+    setVersionTaps(next);
+    if (next >= 7) { setVersionTaps(0); lancerTrain(); }
+  };
+
   return (
     <Animated.View style={[StyleSheet.absoluteFill, {
       zIndex: 20000, elevation: 20,
       transform: [{ translateY: slideAnim.interpolate({ inputRange: [0, 1], outputRange: [winH, 0] }) }],
     }]}>
+      {/* Ce que floutent les notifications et fenêtres posées au-dessus des paramètres (voir App). */}
+      <BlurTargetView ref={cibleFlouRef} style={{ flex: 1 }}>
       <View style={[styles.settingsPage, { backgroundColor: c.bg, paddingTop: insets.top }]}>
-
-        {/* En-tête au gabarit des volets (PanelHeader) : icône + titre 24 px, action « Fermer » alignée. */}
-        <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 4 }}>
-          <PanelHeader
-            icon={<Icon name="parametres" size={26} color={c.accent} />}
-            title="Paramètres"
-            right={<PanelPillAction label="Fermer" onPress={onClose} />}
-          />
-        </View>
-
-        <View style={{ flex: 1 }}>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 72 }}>
-
-            {/* ── Apparence ── */}
-            <Text style={[styles.settingsSection, { color: c.textSub }]}>APPARENCE</Text>
-            <View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard }]}>
-              <Text style={[styles.settingsRowLabel, { color: c.text }]}>Thème</Text>
-              <View
-                style={[styles.themeToggle, { backgroundColor: c.bgSubtle }]}
-                onLayout={(e) => setToggleWidth(e.nativeEvent.layout.width)}
-              >
-                {toggleWidth > 0 && (() => {
-                  const PAD = 3, GAP = 2, N = THEME_OPTIONS.length;
-                  const optW = (toggleWidth - 2 * PAD - (N - 1) * GAP) / N;
-                  const cursorX = cursorAnim.interpolate({
-                    inputRange: [0, 1, 2],
-                    outputRange: [0, optW + GAP, 2 * (optW + GAP)],
-                  });
-                  return (
-                    <Animated.View style={{
-                      position: 'absolute', left: PAD, top: PAD, bottom: PAD, width: optW,
-                      borderRadius: 13, backgroundColor: c.bgCard,
-                      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6,
-                      shadowOffset: { width: 0, height: 2 },
-                      transform: [{ translateX: cursorX }],
-                    }} />
-                  );
-                })()}
-                {THEME_OPTIONS.map(({ key, icon, label }) => (
-                  <TouchableOpacity key={key} style={styles.themeOption} onPress={() => setPref(key)}>
-                    <Text style={{ fontSize: 15, backgroundColor: 'transparent' }}>{icon}</Text>
-                    <Text style={[styles.themeOptionLabel, { color: pref === key ? c.text : c.textSub, backgroundColor: 'transparent' }]}>{label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-
-            {/* ── À propos ── */}
-            <Text style={[styles.settingsSection, { color: c.textSub }]}>À PROPOS</Text>
-            <View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard }]}>
-              <View style={styles.aProposHeader}>
-                <TouchableOpacity
-                  delayLongPress={5000}
-                  onLongPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    const newVal = !devMode;
-                    setDevMode(newVal);
-                    AsyncStorage.setItem('@gp_dev_mode', newVal ? '1' : '0').catch(() => {});
-                    if (Platform.OS === 'android') {
-                      ToastAndroid.show(newVal ? '🛠️ Mode dev activé' : '🛠️ Mode dev désactivé', ToastAndroid.SHORT);
-                    }
-                  }}
-                >
-                  <Animated.Image
-                    source={require('./assets/icon.png')}
-                    style={[styles.aProposLogo, { transform: [{ rotate: devLogoSpinDeg }] }]}
-                  />
+        <View style={{ flex: 1, overflow: 'hidden' }}>
+        <Animated.View
+          style={{ flex: 1, transform: [{ translateX: recul.interpolate({ inputRange: [0, 1], outputRange: [0, -largeurPage * 0.28] }) }] }}
+          pointerEvents={sousPage ? 'none' : 'auto'}
+        >
+          <PageReglages icone="parametres" titre="Paramètres" action="Fermer" onAction={onClose}>
+            <Carte>
+              <View style={styles.identite}>
+                {/* Appui de 5 s sur le logo : mode développeur. 7 touchers sur la version : le train. */}
+                <TouchableOpacity delayLongPress={5000} onLongPress={basculerModeDev} activeOpacity={0.8}>
+                  <Animated.Image source={require('./assets/icon.png')} style={[styles.identiteLogo, { transform: [{ rotate: devLogoSpinDeg }] }]} />
                 </TouchableOpacity>
                 <View>
-                  <Text style={[styles.aProposNom, { color: c.text }]}>Grand Paname</Text>
-                  <TouchableOpacity onPress={() => {
-                    const next = versionTaps + 1;
-                    setVersionTaps(next);
-                    if (next >= 7) { setVersionTaps(0); lancerTrain(); }
-                  }}>
+                  <Text style={[styles.identiteNom, { color: c.text }]}>Grand Paname</Text>
+                  <TouchableOpacity onPress={toucherVersion}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                      <Text style={[styles.aProposVersion, { color: c.textSub }]}>Version {APP_VERSION}</Text>
+                      <Text style={[styles.identiteVersion, { color: c.textSub }]}>Version {APP_VERSION}</Text>
                       <View style={styles.codenameBadge}>
                         <Text style={styles.codenameBadgeText}>{APP_CODENAME}</Text>
                       </View>
@@ -506,133 +536,101 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                   </TouchableOpacity>
                 </View>
               </View>
-              <View style={[styles.settingsDivider, { backgroundColor: c.border }]} />
-              <Text style={[styles.aProposLigne, { color: c.textSub }]}>🚀 Propulsé par Grand Paname</Text>
-              <Text style={[styles.aProposLigne, { color: c.textSub }]}>❤️ Fait avec amour par un Francilien</Text>
-              <Text style={[styles.aProposLigne, { color: c.textSub }]}>✨ Réalisé à l'aide de Gemini et Claude</Text>
-            </View>
+            </Carte>
 
-            {/* ── Liens ── */}
-            <Text style={[styles.settingsSection, { color: c.textSub }]}>LIENS</Text>
-            <View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard, padding: 0 }]}>
-              {LIENS.map((item, i) => (
-                <TouchableOpacity
-                  key={item.url}
-                  style={[
-                    styles.lienRow,
-                    i < LIENS.length - 1 && { borderBottomWidth: 1, borderBottomColor: c.border },
-                  ]}
-                  onPress={() => { if ('action' in item && item.action) item.action(); else Linking.openURL(item.url); }}
-                >
-                  <Text style={{ fontSize: 17 }}>{item.icon}</Text>
-                  <Text style={[styles.lienLabel, { color: c.text }]}>{item.label}</Text>
-                  <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* ── Historique des versions ── */}
-            <Text style={[styles.settingsSection, { color: c.textSub }]}>
-              HISTORIQUE DES VERSIONS
-            </Text>
-            <View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard, padding: 0 }]}>
-              {CHANGELOGS.slice(0, 3).map((entry, i) => renderChangelogEntry(entry, i > 0))}
-            </View>
-            {CHANGELOGS.length > 3 && (
-              <TouchableOpacity
-                style={{ alignSelf: 'center', marginTop: 10 }}
-                onPress={() => {
-                  if (!showChangelog) {
-                    setShowChangelog(true);
-                    changelogAnim.setValue(0);
-                    Animated.timing(changelogAnim, { toValue: 1, duration: 280, useNativeDriver: true }).start();
-                  } else {
-                    Animated.timing(changelogAnim, { toValue: 0, duration: 200, useNativeDriver: true })
-                      .start(() => setShowChangelog(false));
-                  }
-                }}
-              >
-                <Text style={{ color: c.textSub, fontSize: 12, fontFamily: 'GrandParis-Medium' }}>
-                  {showChangelog ? 'Masquer les anciennes versions' : 'Afficher les plus anciennes versions'}
-                </Text>
-              </TouchableOpacity>
-            )}
-            {showChangelog && (
-              <Animated.View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard, padding: 0, marginTop: 10, opacity: changelogAnim, transform: [{ translateY: changelogAnim.interpolate({ inputRange: [0, 1], outputRange: [-10, 0] }) }] }]}>
-                {CHANGELOGS.slice(3).map((entry, i) => renderChangelogEntry(entry, i > 0))}
-              </Animated.View>
+            {hasPendingUpdate && (
+              <Carte>
+                <LigneReglage icone="externe" titre="Mettre à jour Grand Paname" texte="Une mise à jour est disponible" onPress={() => { onClose(); setTimeout(onOpenPendingUpdate, 200); }} />
+              </Carte>
             )}
 
-            {/* ── Paramètres avancés ── */}
-            <TouchableOpacity
-              style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: '#f39c1250', borderWidth: 1, marginTop: 24, flexDirection: 'row', alignItems: 'center' }]}
-              onPress={() => {
-                if (!showAdvanced) {
-                  setShowAdvanced(true);
-                  advancedAnim.setValue(0);
-                  Animated.timing(advancedAnim, { toValue: 1, duration: 280, useNativeDriver: true }).start();
-                } else {
-                  Animated.timing(advancedAnim, { toValue: 0, duration: 200, useNativeDriver: true })
-                    .start(() => setShowAdvanced(false));
-                }
-              }}
-            >
-              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#f39c1225', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-                <Icon name="parametres" size={18} color="#f39c12" />
+            <Carte>
+              <LigneReglage icone="notifications" titre="Notifications" texte={resumeNotifs} onPress={() => allerA('notifications')} />
+            </Carte>
+
+            <Carte>
+              <View style={{ marginTop: 12 }}>
+                <Selecteur<ThemePref>
+                  options={[{ cle: 'auto', titre: 'Système' }, { cle: 'light', titre: 'Clair' }, { cle: 'dark', titre: 'Sombre' }]}
+                  valeur={pref} onChange={setPref}
+                />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.settingsRowLabel, { color: c.text }]}>Paramètres Avancés</Text>
-                <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
-                  Pour les plus téméraires
-                </Text>
-              </View>
-              <Text style={{ color: c.textSub, fontSize: 20 }}>
-                {showAdvanced ? '˅' : '›'}
-              </Text>
-            </TouchableOpacity>
-            {showAdvanced && (
-              <Animated.View style={{
-                opacity: advancedAnim,
-                transform: [{ translateY: advancedAnim.interpolate({ inputRange: [0, 1], outputRange: [-10, 0] }) }],
-              }}>
-                <View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard, marginTop: 10 }]}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', opacity: isDark ? 1 : 0.5 }}>
-                    <View style={{ flex: 1, marginRight: 12 }}>
-                      <Text style={[styles.settingsRowLabel, { color: c.text }]}>Mode sombre OLED</Text>
-                      <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
-                        Tranforme le mode sombre en noir profond pour économiser la batterie sur les écrans OLED{!isDark ? ' (nécessite le thème sombre)' : ''}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      disabled={!isDark}
-                      onPress={() => setOled(!oled)}
-                      style={{
-                        width: 44, height: 26, borderRadius: 13,
-                        backgroundColor: oled ? c.accent : c.dragBar,
-                        justifyContent: 'center', paddingHorizontal: 3,
-                      }}
-                    >
-                      <View style={{
-                        width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff',
-                        alignSelf: oled ? 'flex-end' : 'flex-start',
-                      }} />
-                    </TouchableOpacity>
-                  </View>
+              <View style={{ height: 8 }} />
+              <LigneReglage
+                trait icone="lune" titre="Mode OLED" desactivee={!isDark}
+                texte={isDark ? 'Noir pur en mode sombre' : 'Noir pur (nécessite le thème sombre)'}
+                droite={<Interrupteur label="Mode OLED" actif={oled} desactive={!isDark} onChange={setOled} />}
+              />
+            </Carte>
+
+            <Carte>
+              <LigneReglage
+                icone="historique" famille="or" titre="Quoi de neuf"
+                texte={`Version ${CHANGELOGS[0].version} · ${CHANGELOGS[0].date}`}
+                onPress={() => setNotesDepliees(v => !v)}
+                deplie={notesDepliees}
+                droite={<ChevronDepliant ouvert={notesDepliees} />}
+              />
+              <Depliant ouvert={notesDepliees}>
+                <View style={[styles.dernieresNotes, { borderTopColor: c.border }]}>
+                  <ChangelogContent content={CHANGELOGS[0].content} c={c} />
                 </View>
-                <View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard, marginTop: 10 }]}>
-                  <TouchableOpacity
-                    style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-                    onPress={viderAvecAnimation}
-                    disabled={balaiActif}
-                  >
-                    <View style={{ flex: 1, marginRight: 12 }}>
-                      <Text style={[styles.settingsRowLabel, { color: c.text }]}>Vider le cache de la carte</Text>
-                      <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
-                        Supprime les images de carte mémorisées sur le téléphone. Elles se retéléchargeront au fur et à mesure.
-                      </Text>
-                    </View>
-                    {octetsCache != null && (
-                      <View style={{ marginRight: 8, width: 72, alignItems: 'flex-end', justifyContent: 'center' }}>
+              </Depliant>
+              <TouchableOpacity style={[styles.toutesNotes, { borderTopColor: c.border }]} activeOpacity={0.6} onPress={() => allerA('historique')} accessibilityRole="button">
+                <Text style={{ color: c.accent, fontSize: 14, fontFamily: 'GrandParis-Medium' }}>Voir toutes les notes de version</Text>
+                <Chevron />
+              </TouchableOpacity>
+            </Carte>
+
+            <Tuiles>
+              <Tuile icone="panneau" famille="or" titre={'Revoir le\ntutoriel'} onPress={() => { onClose(); setTimeout(onReplayOnboarding, 200); }} />
+              <Tuile icone="bug" famille="vert" titre={'Signaler\nun bug'} onPress={onReportBug} />
+              <Tuile icone="discussion" famille="vert" titre="Contact" onPress={() => Linking.openURL('mailto:contact@panamedev.fr')} />
+            </Tuiles>
+
+            <Carte avancee>
+              <LigneReglage icone="parametres" famille="orange" titre="Paramètres avancés" texte="Pour les plus téméraires" onPress={() => allerA('avance')} />
+            </Carte>
+
+            <Text style={[styles.settingsFooter, { color: c.textSub }]}>
+              Fait avec amour par un Francilien{'\n'}Données : API IDFM, OpenStreetMap{'\n\n'}© 2026 Paname Dev · Conçu et codé avec Claude{'\n'}contact@panamedev.fr
+            </Text>
+            <TouchableOpacity style={{ alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 12 }} onPress={() => Linking.openURL(URL_CONFIDENTIALITE)} accessibilityRole="link">
+              <Text style={{ color: c.accent, fontSize: 12, fontFamily: 'GrandParis-Medium' }}>Politique de confidentialité</Text>
+            </TouchableOpacity>
+          </PageReglages>
+        </Animated.View>
+
+        {SOUS_PAGES.filter(p => prets.includes(p)).map(p => (
+        <Animated.View
+          key={p}
+          style={[StyleSheet.absoluteFill, { backgroundColor: c.bg, transform: [{ translateX: glissements[p].interpolate({ inputRange: [0, 1], outputRange: [largeurPage, 0] }) }] }]}
+          pointerEvents={sousPage === p ? 'auto' : 'none'}
+          // Une page rangée hors de l'écran ne doit pas être lue par TalkBack.
+          importantForAccessibility={sousPage === p ? 'auto' : 'no-hide-descendants'}
+        >
+        {p === 'notifications' && <PageNotifications onRetour={() => allerA('principal')} onAjouterLigne={onAjouterLigne} />}
+
+        {p === 'historique' && (
+          <PageReglages icone="historique" titre="Historique" sousTitre="Les versions de Grand Paname" action="Retour" onAction={() => allerA('principal')}>
+            <Carte style={{ paddingHorizontal: 0 }}>
+              {CHANGELOGS.map((entry, i) => renderChangelogEntry(entry, i > 0))}
+            </Carte>
+          </PageReglages>
+        )}
+
+        {p === 'avance' && (
+          <PageReglages icone="parametres" titre="Avancé" sousTitre="Pour les plus téméraires" action="Retour" onAction={() => allerA('principal')}>
+            <Carte avancee>
+              <LigneReglage
+                icone="carte" famille="orange" titre="Vider le cache de la carte"
+                texte="Supprime les images de carte mémorisées sur le téléphone. Elles se retéléchargeront au fur et à mesure."
+                onPress={balaiActif ? undefined : viderAvecAnimation}
+                droite={(
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {/* Emplacement toujours réservé : la taille arrive après l'ouverture. */}
+                    <View style={{ width: 62, alignItems: 'flex-end', justifyContent: 'center' }}>
+                      {octetsCache != null && (<>
                         <Text style={{ color: c.textSub, fontSize: 13, fontFamily: 'GrandParis-Medium' }}>
                           {formaterOctets(balaiActif ? (octetsAffiches ?? octetsCache) : octetsCache)}
                         </Text>
@@ -649,20 +647,20 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                             }}
                           >🧹</Animated.Text>
                         )}
-                      </View>
-                    )}
-                    <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
-                  </TouchableOpacity>
-                </View>
-              </Animated.View>
-            )}
+                      </>)}
+                    </View>
+                    <Icon name="avancer" size={12} color={c.textSub} />
+                  </View>
+                )}
+              />
+            </Carte>
 
             {/* ── Débogage (mode dev, caché) ── */}
             {devMode && (
               <>
-                <Text style={[styles.settingsSection, { color: c.textSub }]}>DÉBOGAGE</Text>
+                <Text style={[styles.settingsSection, { color: c.textSub, marginHorizontal: 8, marginTop: 12 }]}>DÉBOGAGE</Text>
                 <TouchableOpacity
-                  style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}
+                  style={[styles.settingsCard, ombreCarte, { marginHorizontal: 0, backgroundColor: c.bgCard, borderColor: c.borderCard, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}
                   onPress={onOpenGhostStop}
                 >
                   <View style={{ flex: 1 }}>
@@ -673,8 +671,31 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                   </View>
                   <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
                 </TouchableOpacity>
+                <View style={[styles.settingsCard, ombreCarte, { marginHorizontal: 0, backgroundColor: c.bgCard, borderColor: c.borderCard }]}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <View style={{ flex: 1, marginRight: 12 }}>
+                      <Text style={[styles.settingsRowLabel, { color: c.text }]}>Scanner Navigo (bêta)</Text>
+                      <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
+                        Lit ton passe Navigo (contrats, validations) avec le NFC du téléphone. Ajoute un onglet « Scanner ». Bêta : pas encore proposé dans les réglages publics.
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => setScannerBeta(!scannerBeta)}
+                      style={{
+                        width: 44, height: 26, borderRadius: 13,
+                        backgroundColor: scannerBeta ? c.accent : c.dragBar,
+                        justifyContent: 'center', paddingHorizontal: 3,
+                      }}
+                    >
+                      <View style={{
+                        width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff',
+                        alignSelf: scannerBeta ? 'flex-end' : 'flex-start',
+                      }} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
                 <TouchableOpacity
-                  style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', opacity: pushToken ? 1 : 0.5 }]}
+                  style={[styles.settingsCard, ombreCarte, { marginHorizontal: 0, backgroundColor: c.bgCard, borderColor: c.borderCard, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', opacity: pushToken ? 1 : 0.5 }]}
                   disabled={!pushToken}
                   onPress={async () => {
                     if (!pushToken) return;
@@ -692,7 +713,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                   </View>
                   <Text style={{ color: c.textSub, fontSize: 18 }}>📋</Text>
                 </TouchableOpacity>
-                <View style={[styles.settingsCard, ombreCarte, { backgroundColor: c.bgCard, borderColor: c.borderCard }]}>
+                <View style={[styles.settingsCard, ombreCarte, { marginHorizontal: 0, backgroundColor: c.bgCard, borderColor: c.borderCard }]}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.settingsRowLabel, { color: c.text }]}>Infos de debug</Text>
@@ -736,23 +757,16 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
                       }} />
                     </TouchableOpacity>
                   </View>
-                  {hasPendingUpdate && (
-                    <>
-                      <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
-                      <TouchableOpacity
-                        style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-                        onPress={() => { onClose(); setTimeout(onOpenPendingUpdate, 200); }}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.settingsRowLabel, { color: c.text }]}>⬆️ Mettre à jour Grand Paname</Text>
-                          <Text style={{ fontSize: 11, color: c.textSub, fontFamily: 'GrandParis-Light', marginTop: 2 }}>
-                            Une mise à jour est disponible, tu l'avais reportée
-                          </Text>
-                        </View>
-                        <Text style={{ color: c.textSub, fontSize: 20 }}>›</Text>
+                  <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
+                  {/* Essais des notifications internes (une ligne par forme et par cas). Elles s'affichent par-dessus les paramètres. */}
+                  <Text style={[styles.settingsRowLabel, { color: c.text, marginBottom: 8 }]}>Tester les notifications</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {TESTS_NOTIFS.map(t => (
+                      <TouchableOpacity key={t.libelle} onPress={t.lancer} activeOpacity={0.7} style={{ height: 32, borderRadius: 16, borderWidth: 1, borderColor: c.borderCard, backgroundColor: c.bgSubtle, paddingHorizontal: 12, justifyContent: 'center' }}>
+                        <Text style={{ color: c.text, fontSize: 12, fontFamily: 'GrandParis-Medium' }}>{t.libelle}</Text>
                       </TouchableOpacity>
-                    </>
-                  )}
+                    ))}
+                  </View>
                   <View style={[styles.settingsDivider, { backgroundColor: c.border, marginVertical: 12 }]} />
                   <TouchableOpacity
                     style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
@@ -825,18 +839,14 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
               </>
             )}
 
-            {/* Footer */}
-            <Text style={[styles.settingsFooter, { color: c.textSub }]}>
-              © 2026 Grand Paname. Données : API IDFM, OpenStreetMap.
-            </Text>
-          </ScrollView>
-          {/* Les fondus sont posés APRÈS la liste : posé avant, celui du haut était recouvert
-              par le ScrollView et ne se voyait pas. */}
-          <FadeTop color={c.bg} />
-          <FadeBottom color={c.bg} />
-        </View>
+          </PageReglages>
+        )}
+        </Animated.View>
+        ))}
 
+        </View>
       </View>
+      </BlurTargetView>
       {trainVisible && (
         <Animated.Image
           source={trainImg}
@@ -854,6 +864,7 @@ function SettingsModal({ visible, onClose, showDebugOverlay, setShowDebugOverlay
 // paramètres d'URL : Tally les récupère si le formulaire contient des champs
 // cachés nommés "version" et "plateforme" (sinon ils sont simplement ignorés).
 const BUG_FORM_URL = 'https://tally.so/r/A7qJxe';
+const URL_CONFIDENTIALITE = 'https://maxpyroli.github.io/grand-paname-app/confidentialite.html';
 
 function BugReportModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const c = useColors();
@@ -953,7 +964,7 @@ function FeurModal({ visible, onClose }: { visible: boolean; onClose: () => void
 // Compteur de fps du mode debug. « UI » : images par seconde du thread
 // d'interface (Reanimated, callback à chaque image dessinée) ; « JS » : boucle
 // requestAnimationFrame côté JavaScript. Une chute de UI = l'affichage saccade.
-function CompteurFps() {
+function CompteurFps({ colonne = false }: { colonne?: boolean }) {
   const [fps, setFps] = useState({ ui: 0, js: 0 });
   const n = useSharedValue(0);
   const t0 = useSharedValue(0);
@@ -983,8 +994,18 @@ function CompteurFps() {
     raf = requestAnimationFrame(boucle);
     return () => cancelAnimationFrame(raf);
   }, []);
+  const couleur = (v: number) => (v < 45 ? '#ff8a80' : '#b9f6ca');
+  if (colonne) {
+    // Deux lignes courtes : la place entre le titre et la bulle des réglages est étroite.
+    return (
+      <View>
+        <Text style={{ color: couleur(fps.ui), fontSize: 11, lineHeight: 14, fontFamily: 'GrandParis-Medium' }}>{fps.ui} fps UI</Text>
+        <Text style={{ color: couleur(fps.js), fontSize: 11, lineHeight: 14, fontFamily: 'GrandParis-Medium' }}>{fps.js} fps JS</Text>
+      </View>
+    );
+  }
   return (
-    <Text style={{ color: fps.ui < 45 ? '#ff8a80' : '#b9f6ca', fontSize: 11, fontFamily: 'GrandParis-Medium' }}>
+    <Text style={{ color: couleur(fps.ui), fontSize: 11, fontFamily: 'GrandParis-Medium' }}>
       {fps.ui} fps UI · {fps.js} fps JS
     </Text>
   );
@@ -995,18 +1016,20 @@ function CompteurFps() {
 // bas (ou en train de monter) et que le haut de la barre est encore sur la carte,
 // le flou du volet recouvrait le flou de la carte et la barre « perdait son flou ».
 // La découpe suit `panelY` (position du volet) à chaque image, sur le thread UI.
-function FlouNavSurPanneau({ panelY, hautVolet, navTop, cible, isDark, teinte }: {
+function FlouNavSurPanneau({ panelY, hautVolet, navTop, largeurFlou, cible, isDark, teinte }: {
   panelY: { value: number }; hautVolet: number; navTop: number;
+  // Largeur du flou, à partir du bord gauche de la barre : le volet peut être plus étroit que la barre (paysage).
+  largeurFlou: number;
   cible: React.RefObject<View | null>; isDark: boolean; teinte: string;
 }) {
   const H = NAV_BAR_HEIGHT - 2;
   const porte = useAnimatedStyle(() => {
     const d = Math.min(H, Math.max(0, hautVolet + panelY.value - navTop));
-    return { position: 'absolute', left: 0, right: 0, top: d, height: H - d, overflow: 'hidden' };
+    return { position: 'absolute', left: 0, width: largeurFlou, top: d, height: H - d, overflow: 'hidden' };
   });
   const interne = useAnimatedStyle(() => {
     const d = Math.min(H, Math.max(0, hautVolet + panelY.value - navTop));
-    return { position: 'absolute', left: 0, right: 0, top: -d, height: H };
+    return { position: 'absolute', left: 0, width: largeurFlou, top: -d, height: H };
   });
   const contenu = (
     <>
@@ -1105,6 +1128,19 @@ function CoucheVerre({ zone, rayon = 16, ombre, idVerre, fondu, masque, cibleNat
       } else definirRect({ id: idRect, x, y, w, h, r: rayon, o: ombre, op: fondu ? 1 : undefined });
     });
   }, [idRect, rayon, ombre, fondu]);
+  // Rotation ou zone de la caméra qui change : un élément peut être DÉPLACÉ par son parent sans changer de taille
+  // (barre de navigation en paysage : sa largeur ne dépend pas de la marge de gauche). `onLayout` ne se déclenche pas
+  // dans ce cas et le flou et son ombre restaient à l'ancienne place. On re-mesure donc, plusieurs fois car les
+  // marges de l'écran arrivent parfois après les nouvelles dimensions.
+  const { width: largeurFenetre, height: hauteurFenetre } = useWindowDimensions();
+  const marges = useSafeAreaInsets();
+  const masqueRef = useRef(masque);
+  masqueRef.current = masque;
+  useEffect(() => {
+    if (!webActif) return;
+    const minuteurs = [60, 350, 800].map(delai => setTimeout(() => { if (!masqueRef.current) mesurer(); }, delai));
+    return () => minuteurs.forEach(clearTimeout);
+  }, [webActif, mesurer, largeurFenetre, hauteurFenetre, marges.left, marges.right, marges.top, marges.bottom]);
   // `masque` : l'élément natif s'estompe (200 ms) → le flou s'estompe avec lui.
   useEffect(() => {
     if (masque && dernierRect.current && webActif) definirRect({ ...dernierRect.current, op: 0, anim: true, d: 200 });
@@ -1136,7 +1172,7 @@ function CoucheVerre({ zone, rayon = 16, ombre, idVerre, fondu, masque, cibleNat
 
 function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoisie, onOpenSettings, onClosePanel, onMapTapped, activeTab, mapRef, panelOpen, updateDownloadingBg, showDebugOverlay, gareActuelle, onQuitterVueArret, onRevenirAccueil, mapLeftInset, mapRightInset, voileOpacity }: AccueilProps) {
   const c = useColors();
-  const { isDark } = useContext(ThemeContext);
+  const { isDark, oled } = useContext(ThemeContext);
   const insets = useSafeAreaInsets();
   const [loadingGps, setLoadingGps] = useState(false);
   const [gpsSearchStatus, setGpsSearchStatus] = useState<string | null>(null);
@@ -1156,6 +1192,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
   const [isSearching, setIsSearching] = useState(false);
   const [feurVisible, setFeurVisible] = useState(false);
   const [headerBarHeight, setHeaderBarHeight] = useState(0);
+  const [headerBarWidth, setHeaderBarWidth] = useState(0);
 
   // Logo qui tourne sur lui-même pendant le téléchargement d'une mise à jour
   const logoSpin = useRef(new Animated.Value(0)).current;
@@ -1176,16 +1213,6 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
   const logoSpinDeg = logoSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
   // Pilule "mise à jour en cours" qui glisse depuis le haut, sous le header
-  const [updatePillMounted, setUpdatePillMounted] = useState(false);
-  const updatePillAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (updateDownloadingBg) {
-      setUpdatePillMounted(true);
-      Animated.spring(updatePillAnim, { toValue: 1, useNativeDriver: true, tension: 80, friction: 12 }).start();
-    } else if (updatePillMounted) {
-      Animated.timing(updatePillAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start(() => setUpdatePillMounted(false));
-    }
-  }, [updateDownloadingBg]);
 
   const blurCarteRef = useContext(BlurCarteContext);
   const origineCarteRef = useRef<View>(null);
@@ -1225,7 +1252,18 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
       Animated.timing(barreOpacite, { toValue: 1, duration: 180, useNativeDriver: false }).start();
     });
   };
-  const searchBarBottom = useRef(new Animated.Value(SEARCH_BAR_BOTTOM)).current;
+  const geo = useGeometrieBarres(NAV_BAR_HEIGHT, SEARCH_BAR_HEIGHT, 10);
+  const geoRef = useRef(geo);   // lue par les écouteurs du clavier, créés une seule fois
+  // Paysage : les tiroirs montent jusqu'en haut de l'écran ; l'en-tête (à gauche) et la bulle des réglages (à droite)
+  // s'effacent quand le tiroir de leur côté est ouvert, au lieu de transparaître à travers le verre.
+  const fondEnteteGauche = useRef(new Animated.Value(1)).current;
+  const fondBulleDroite = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    Animated.timing(fondEnteteGauche, { toValue: geo.paysage && activeTab === 'favoris' ? 0 : 1, duration: 220, useNativeDriver: true }).start();
+    Animated.timing(fondBulleDroite, { toValue: geo.paysage && activeTab === 'trafic' ? 0 : 1, duration: 220, useNativeDriver: true }).start();
+  }, [geo.paysage, activeTab]);
+  geoRef.current = geo;
+  const searchBarBottom = useRef(new Animated.Value(geo.rechercheBottom)).current;
   const resultsBottom   = useRef(Animated.add(searchBarBottom, SEARCH_BAR_HEIGHT + 8)).current;
   const panelOpenRef = useRef(panelOpen);
   // La barre de recherche se range aussi quand un tiroir (Favoris/Trafic) s'ouvre.
@@ -1236,18 +1274,32 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
   const flouOn = flouGlobalActif;
   const envoyerVerreRecherche = (b: number, anim: boolean, op = 1, d = 260) => {
     if (!flouGlobalActif || VERRE_FLOU_ZONES.recherche !== 'suivi') return;
-    definirRect({ id: 'recherche', x: largeurFenetre * 0.06, w: largeurFenetre * 0.88, h: SEARCH_BAR_HEIGHT, b, r: 30, o: '0 2px 8px rgba(0,0,0,0.09)', anim, d, op });
+    definirRect({ id: 'recherche', x: geo.rechercheLeft, w: geo.rechercheWidth, h: SEARCH_BAR_HEIGHT, b, r: 30, o: '0 2px 8px rgba(0,0,0,0.09)', anim, d, op });
   };
   useEffect(() => {
     if (!flouOn || VERRE_FLOU_ZONES.recherche !== 'suivi') { retirerRect('recherche'); return; }
     envoyerVerreRecherche((searchBarBottom as any).__getValue(), false);
     return () => retirerRect('recherche');
-  }, [flouOn, largeurFenetre]);
+  }, [flouOn, largeurFenetre, geo.rechercheLeft, geo.rechercheWidth, geo.rechercheBottom]);
   panelOpenRef.current = barreRangee;
 
   useEffect(() => {
-    ressortBarre(searchBarBottom, barreRangee ? -(SEARCH_BAR_HEIGHT + 20) : SEARCH_BAR_BOTTOM);
+    ressortBarre(searchBarBottom, barreRangee ? -(SEARCH_BAR_HEIGHT + 20) : geo.rechercheBottom);
   }, [barreRangee]);
+
+  // Rotation : la barre se REPLACE d'un coup à sa nouvelle position (pas de fondu ni de glissement). Avant, le changement
+  // de position passait par l'animation d'ouverture / fermeture (fondu sortant, saut, fondu entrant) pendant que sa
+  // largeur changeait tout de suite : la barre « dansait » à chaque rotation.
+  const derniereBasse = useRef(geo.rechercheBottom);
+  useEffect(() => {
+    if (derniereBasse.current === geo.rechercheBottom) return;
+    derniereBasse.current = geo.rechercheBottom;
+    jetonBarre.current++;                       // annule tout fondu en cours
+    barreOpacite.setValue(1);
+    if (barreRangee) return;                    // rangée sous l'écran : rien à replacer
+    searchBarBottom.setValue(geo.rechercheBottom);
+    envoyerVerreRecherche(geo.rechercheBottom, false);
+  }, [geo.rechercheBottom]);
 
   const vpAbortRef = useRef<AbortController | null>(null);
   const regionRailStopsRef = useRef<NearbyStop[]>([]);
@@ -1326,6 +1378,9 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const s1 = Keyboard.addListener(showEvt, (e) => {
+      // Un volet ou un tiroir est ouvert (Trafic, Favoris, horaires) : la barre de recherche de l'accueil est rangée ; un
+      // clavier ouvert pour un AUTRE champ (recherche de bus du volet Trafic) ne doit pas la faire réapparaître.
+      if (panelOpenRef.current) return;
       setBarreNative(true);
       glisserBarre(e.endCoordinates.height + 20);
     });
@@ -1335,7 +1390,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
       // l'ouverture d'une gare) ne doit pas la remettre visible en course
       // avec l'animation d'ouverture du volet.
       if (panelOpenRef.current) { setBarreNative(false); return; }
-      glisserBarre(SEARCH_BAR_BOTTOM, () => { setBarreNative(false); envoyerVerreRecherche(SEARCH_BAR_BOTTOM, false); });
+      glisserBarre(geoRef.current.rechercheBottom, () => { setBarreNative(false); envoyerVerreRecherche(geoRef.current.rechercheBottom, false); });
     });
     return () => { s1.remove(); s2.remove(); };
   }, []);
@@ -1402,9 +1457,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
       setLoadingGps(true);
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        if (Platform.OS === 'android') {
-          ToastAndroid.show('📍 Autorisation de localisation refusée', ToastAndroid.SHORT);
-        }
+        notifier({ type: 'attention', titre: 'Autorisation de localisation refusée', icone: 'position', cle: 'localisation' });
         return;
       }
       let loc = await Location.getLastKnownPositionAsync();
@@ -1491,6 +1544,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
         <MapWebView
           ref={mapRef}
           isDark={isDark}
+          oled={oled}
           onStationSelected={onGareChoisie}
           onViewportChanged={handleViewportChanged}
           onMapTapped={onMapTapped}
@@ -1545,53 +1599,57 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
           <Text style={{ color: '#fff', fontSize: 11, fontFamily: 'GrandParis-Light' }}>
             {debugInfo.lat.toFixed(4)}, {debugInfo.lon.toFixed(4)}
           </Text>
-          <CompteurFps />
         </View>
       )}
 
-      {/* Pilule "mise à jour en cours" qui glisse depuis le haut, sous le header */}
-      {updatePillMounted && (
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute', top: insets.top + 12 + headerBarHeight + 8, left: 0, right: 0,
-            alignItems: 'center', zIndex: 9,
-            opacity: updatePillAnim,
-          }}
-        >
-          <View style={[styles.updateBgPill, { backgroundColor: teinteVerre(isDark, c, true, 'pastilles'), ...bordureVerre(isDark, c) }]}>
-            <CoucheVerre zone="pastilles" idVerre="pastille_maj" rayon={20} fondu masque={!updateDownloadingBg} />
-            <ActivityIndicator size="small" color={c.accent} />
-            <Text style={{ fontFamily: 'GrandParis-Medium', fontSize: 12, color: c.text }}>Mise à jour...</Text>
-          </View>
-        </Animated.View>
-      )}
-
       {/* Header pill flottant */}
-      <View
-        style={[styles.headerNatif, { backgroundColor: teinteVerre(isDark, c, true, 'entete'), ...bordureVerre(isDark, c), top: insets.top + 12 }]}
+      <Animated.View
+        pointerEvents={geo.paysage && activeTab === 'favoris' ? 'none' : 'auto'}
+        style={[styles.headerNatif, { left: geo.paysage ? geo.margeG : 15, opacity: fondEnteteGauche, backgroundColor: teinteVerre(isDark, c, true, 'entete'), ...bordureVerre(isDark, c), top: insets.top + 12 }]}
         onLayout={(e: LayoutChangeEvent) => {
-          const { y, height } = e.nativeEvent.layout;
+          const { y, height, width } = e.nativeEvent.layout;
           onHeaderLayout(y + height);
           setHeaderBarHeight(height);
+          setHeaderBarWidth(width);
         }}
       >
-        <CoucheVerre zone="entete" rayon={20} ombre="0 -2px 8px rgba(0,0,0,0.12)" />
+        {/* Le verre est dessiné DANS la carte (il ne suit pas l'opacité) : on le retire quand l'en-tête est effacé. */}
+        {!(geo.paysage && activeTab === 'favoris') && <CoucheVerre zone="entete" rayon={20} ombre="0 -2px 8px rgba(0,0,0,0.12)" />}
         <Animated.Image
           source={require('./assets/icon.png')}
           style={[styles.logoApp, { transform: [{ rotate: logoSpinDeg }] }]}
         />
         <Text style={[styles.titreGrandPaname, { color: c.text }]}>Grand Paname</Text>
-      </View>
+      </Animated.View>
+
+      {/* Compteur de fps (option « Infos de debug ») : entre le titre et la bulle des réglages, visible en permanence. */}
+      {showDebugOverlay && headerBarWidth > 0 && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute', top: insets.top + 12, left: 15 + headerBarWidth + 8, right: 15 + 44 + 8,
+            height: headerBarHeight, alignItems: 'center', justifyContent: 'center', zIndex: 10,
+          }}
+        >
+          <View style={{ backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 10, paddingVertical: 3, paddingHorizontal: 8 }}>
+            <CompteurFps colonne />
+          </View>
+        </View>
+      )}
 
       {/* Bulle paramètres */}
+      <Animated.View
+        pointerEvents={geo.paysage && activeTab === 'trafic' ? 'none' : 'box-none'}
+        style={[StyleSheet.absoluteFill, { opacity: fondBulleDroite, zIndex: 10 }]}
+      >
       <TouchableOpacity
-        style={[styles.settingsBubble, { backgroundColor: teinteVerre(isDark, c, true, 'reglages'), ...bordureVerre(isDark, c), top: insets.top + 12 }]}
+        style={[styles.settingsBubble, { right: geo.paysage ? geo.margeD : 15, backgroundColor: teinteVerre(isDark, c, true, 'reglages'), ...bordureVerre(isDark, c), top: insets.top + 12 }]}
         onPress={onOpenSettings}
       >
-        <CoucheVerre zone="reglages" rayon={22} ombre="0 -2px 8px rgba(0,0,0,0.12)" />
+        {!(geo.paysage && activeTab === 'trafic') && <CoucheVerre zone="reglages" rayon={22} ombre="0 -2px 8px rgba(0,0,0,0.12)" />}
         <Icon name="parametres" size={18} color={c.text} />
       </TouchableOpacity>
+      </Animated.View>
 
       {/* Overlay transparent : tap sur la carte ferme la liste */}
       {showResults && (
@@ -1604,7 +1662,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
 
       {/* Statut de la recherche GPS par paliers, au-dessus de la barre de recherche */}
       {gpsSearchStatus && (
-        <Animated.View style={[styles.gpsStatusPill, { bottom: resultsBottom, backgroundColor: teinteVerre(isDark, c, true, 'pastilles'), ...bordureVerre(isDark, c) }]}>
+        <Animated.View style={[styles.gpsStatusPill, { left: geo.rechercheLeft, width: geo.rechercheWidth, alignSelf: 'flex-start', bottom: resultsBottom, backgroundColor: teinteVerre(isDark, c, true, 'pastilles'), ...bordureVerre(isDark, c) }]}>
           <CoucheVerre zone="pastilles" idVerre="pastille_gps" rayon={16} />
           <Text style={{ fontSize: 14, fontFamily: 'GrandParis-Medium', color: c.text, textAlign: 'center' }}>
             {gpsSearchStatus}
@@ -1614,7 +1672,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
 
       {/* Résultats au-dessus de la barre de recherche */}
       {showResults && (
-        <Animated.View style={[styles.searchResultsContainer, { bottom: resultsBottom, backgroundColor: c.bg }]}>
+        <Animated.View style={[styles.searchResultsContainer, { left: geo.rechercheLeft, right: geo.rechercheRight, bottom: resultsBottom, backgroundColor: c.bg }]}>
           <FlatList
             data={searchResults}
             keyExtractor={(item) => item.id}
@@ -1661,7 +1719,7 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
 
       {/* Barre de recherche flottante, ou nom de l'arrêt affiché tant qu'on
           reste sur sa vue (poteaux compris), même horaires fermées */}
-      <Animated.View style={[styles.bottomSearchBar, { bottom: searchBarBottom, opacity: barreOpacite, backgroundColor: teinteVerre(isDark, c, true, 'recherche'), ...bordureVerre(isDark, c) }]}>
+      <Animated.View ref={refCible('recherche')} collapsable={false} style={[styles.bottomSearchBar, { left: geo.rechercheLeft, right: geo.rechercheRight, bottom: searchBarBottom, opacity: barreOpacite, backgroundColor: teinteVerre(isDark, c, true, 'recherche'), ...bordureVerre(isDark, c) }]}>
         <CoucheVerre zone="recherche" natifForce={barreNative} />
         {gareActuelle ? (
           <>
@@ -1719,17 +1777,6 @@ function AccueilScreen({ onBasculerFavori, estFavori, onHeaderLayout, onGareChoi
       <FeurModal visible={feurVisible} onClose={() => setFeurVisible(false)} />
     </View>
   );
-}
-
-// Masque de dégradé pour le fondu des bords de la liste des favoris sur le verre.
-// Module natif : absent d'un build de développement plus ancien que son
-// installation → on retombe sur les fondus de couleur (voir GardeMasque).
-let MaskedView: any = null;
-try { MaskedView = require('@react-native-masked-view/masked-view').default; } catch { MaskedView = null; }
-class GardeMasque extends React.Component<{ fallback: React.ReactNode; children: React.ReactNode }, { erreur: boolean }> {
-  state = { erreur: false };
-  static getDerivedStateFromError() { return { erreur: true }; }
-  render() { return this.state.erreur ? this.props.fallback : this.props.children; }
 }
 
 // ─── ÉCRAN FAVORIS ────────────────────────────────────────────────────────────
@@ -1978,8 +2025,7 @@ function useModalCardAnim(visible: boolean, sansRebond = false) {
 // voile flouté, juste le fond net). Ce contexte porte cette ref depuis la
 // racine (voir App(), qui enveloppe tout le contenu visible derrière les
 // modales dans un <BlurTargetView>) jusqu'à ModalCard, sans la faire
-// traverser WhatsNewModal/OnboardingTour/UpdateModal en props.
-const BlurTargetContext = createContext<React.RefObject<View | null> | null>(null);
+// traverser WhatsNewModal/UpdateModal en props.
 
 // Pas de <Modal> ici : sur Android, une Modal s'ouvre dans une fenêtre native
 // séparée de l'activité principale — un BlurView posé dedans ne peut flouter
@@ -2000,9 +2046,8 @@ function ModalBackdrop({ mounted, anim, onRequestClose, fullBleed, children }: {
   if (!mounted) return null;
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 20000, elevation: 20 }]}>
-      {/* Léger voile (pas de flou) juste pour la lisibilité — le fond de
-          l'app reste net. */}
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.15)', opacity: anim }]} />
+      {/* Voile léger : la fenêtre en verre reste lisible et l'app se devine derrière. */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.25)', opacity: anim }]} />
       {/* Le tap en dehors de la carte ne ferme la modale que si onRequestClose
           est fourni (WhatsNew, mise à jour) — sinon (visite guidée) on bloque
           quand même les taps vers ce qu'il y a derrière, sans rien fermer. */}
@@ -2037,8 +2082,7 @@ function ModalCard({ anim, style, containerStyle, pulseKey, children }: {
   pulseKey?: string | number;
   children: React.ReactNode;
 }) {
-  const { isDark } = useContext(ThemeContext);
-  const blurTargetRef = useContext(BlurTargetContext);
+  const surface = useSurfaceVerre(true);
   const pulse = useRef(new Animated.Value(1)).current;
   const firstRender = useRef(true);
   useEffect(() => {
@@ -2050,15 +2094,17 @@ function ModalCard({ anim, style, containerStyle, pulseKey, children }: {
 
   return (
     <Animated.View style={[{
-      width: '100%', maxWidth: 420, borderRadius: 18,
+      // Même verre que les notifications internes (voir surface.tsx), avec une ombre plus ample : une fenêtre pèse plus.
+      width: '100%', maxWidth: 420, borderRadius: PANEL_CARD_RADIUS,
       overflow: 'hidden',
-      borderWidth: 1.5, borderColor: isDark ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.55)',
+      borderWidth: 1, borderColor: surface.bordure,
+      boxShadow: [{ offsetX: 0, offsetY: 8, blurRadius: 28, spreadDistance: 0, color: 'rgba(0,0,0,0.35)' }],
       transform: [
         { scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) },
         { scale: pulse },
       ],
     }, containerStyle]}>
-      <BlurView intensity={45} tint={isDark ? 'dark' : 'light'} blurMethod="dimezisBlurView" blurTarget={blurTargetRef ?? undefined} style={StyleSheet.absoluteFill} />
+      <CoucheSurface fond={surface.fond} flou={surface.flou} />
       <View style={[{ padding: 22, gap: 14 }, style]}>
         {children}
       </View>
@@ -2082,7 +2128,7 @@ function ModalButton({ onPress, backgroundColor, style, children }: {
     <TouchableOpacity
       onPress={onPress}
       style={[{
-        backgroundColor, borderRadius: 30, paddingVertical: 14, minHeight: 48,
+        backgroundColor, borderRadius: 24, paddingVertical: 14, minHeight: 48,
         alignItems: 'center', justifyContent: 'center',
       }, style]}
     >
@@ -2094,6 +2140,7 @@ function ModalButton({ onPress, backgroundColor, style, children }: {
 // ─── MODALE "QUOI DE NEUF" ───────────────────────────────────────────────────
 function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean; onClose: () => void; onOpenChangelog: () => void }) {
   const c = useColors();
+  const texteSurAccent = useTexteSurAccent();
   const { anim, mounted } = useModalCardAnim(visible);
   // Toujours la dernière entrée de la liste (WHATSNEW est trié du plus
   // récent au plus ancien, comme CHANGELOGS) — pas un match exact sur
@@ -2111,7 +2158,7 @@ function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean
   if (!mounted || !entry) return null;
 
   const Feature = ({ emoji, title, description }: { emoji: string; title: string; description: string }) => (
-    <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.accent, backgroundColor: c.bgCard, padding: 12, gap: 4 }}>
+    <View style={{ borderRadius: 15, borderWidth: 1, borderColor: c.borderCard, backgroundColor: hexToRgba(c.text, 0.05), padding: 12, gap: 4 }}>
       <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 14, color: c.text }}>{emoji}  {title}</Text>
       <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 13, color: c.text, lineHeight: 19 }}>{description}</Text>
     </View>
@@ -2122,8 +2169,8 @@ function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean
       <ModalCard anim={anim} style={{ padding: 24, gap: 16 }}>
         <View style={{ gap: 8 }}>
           <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 20, color: c.text }}>✨ Quoi de neuf ?</Text>
-          <View style={{ backgroundColor: c.accent, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 11, color: '#fff', letterSpacing: 0.5 }}>v{entry.version}</Text>
+          <View style={{ backgroundColor: hexToRgba(c.accent, 0.16), borderRadius: 16, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' }}>
+            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 11, color: c.accent, letterSpacing: 0.5 }}>v{entry.version}</Text>
           </View>
         </View>
 
@@ -2143,137 +2190,9 @@ function WhatsNewModal({ visible, onClose, onOpenChangelog }: { visible: boolean
         )}
 
         <ModalButton onPress={handleClose} backgroundColor={c.accent}>
-          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>C'est parti !</Text>
+          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: texteSurAccent }}>C'est parti !</Text>
         </ModalButton>
       </ModalCard>
-    </ModalBackdrop>
-  );
-}
-
-// ─── VISITE GUIDÉE (premier lancement) ─────────────────────────────────────
-// Cartes centrées façon "Quoi de neuf", sans halo positionné sur un élément
-// réel : une première version pointait la barre de recherche / la carte /
-// l'onglet favoris via measureInWindow(), mais ces coordonnées se sont
-// révélées peu fiables d'un appareil à l'autre (encoche, barre de statut,
-// gestes de nav...), avec un halo qui se retrouvait décalé du vrai élément.
-// Une carte centrée ne dépend d'aucune mesure et s'affiche donc correctement
-// partout.
-type TourStep = { key: string; emoji: string; title: string; text: string };
-
-function OnboardingTour({ visible, steps, onFinish }: { visible: boolean; steps: TourStep[]; onFinish: () => void }) {
-  const c = useColors();
-  const { anim, mounted } = useModalCardAnim(visible);
-  // Rebond du logo/emoji à chaque étape — seule Animated.View imbriquée dans
-  // la carte, et seulement sur le petit logo/emoji (jamais sur un conteneur
-  // qui porte aussi le fond/les boutons, contrairement à la version d'avant
-  // qui rendait la carte translucide sur certains appareils).
-  const logoBounce = useRef(new Animated.Value(1)).current;
-  const [stepIndex, setStepIndex] = useState(0);
-
-  useEffect(() => { if (visible) setStepIndex(0); }, [visible]);
-
-  // Rebond du logo/emoji à chaque étape (le pulse de la carte elle-même est
-  // géré par ModalCard via pulseKey, sans toucher à `anim` — un reset de
-  // `anim` ici perturbait aussi l'opacité du fond, partagée avec la carte).
-  useEffect(() => {
-    if (!mounted || stepIndex === 0) return;
-    logoBounce.setValue(0.5);
-    Animated.timing(logoBounce, { toValue: 1, duration: 260, easing: Easing.out(Easing.back(1.6)), useNativeDriver: true }).start();
-  }, [stepIndex]);
-
-  if (!mounted) return null;
-  const step = steps[stepIndex];
-  const isFirst = stepIndex === 0;
-  const isLast = stepIndex === steps.length - 1;
-
-  const finir = () => {
-    Animated.timing(anim, { toValue: 0, duration: 180, useNativeDriver: true }).start(onFinish);
-  };
-  const suivant = () => {
-    if (isLast) { finir(); return; }
-    setStepIndex(i => i + 1);
-  };
-  const precedent = () => setStepIndex(i => Math.max(0, i - 1));
-
-  const dots = (
-    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
-      {steps.map((s, i) => (
-        <View key={s.key} style={{
-          width: i === stepIndex ? 18 : 6, height: 6, borderRadius: 3,
-          backgroundColor: i === stepIndex ? c.accent : c.borderCard,
-        }} />
-      ))}
-    </View>
-  );
-
-  // Pas de onRequestClose : impossible de fermer la visite guidée en tapant
-  // en dehors — voir aussi le BackHandler central dans AppInner qui neutralise
-  // aussi le bouton retour matériel pendant le tuto.
-  return (
-    <ModalBackdrop mounted={mounted} anim={anim} fullBleed={isFirst}>
-      {isFirst ? (
-        // Écran d'accueil : un fond glassmorphique plein écran (contrairement
-        // aux étapes suivantes, dont la carte ne fait que la taille de son
-        // contenu) pour bien détacher le texte du fond réel derrière, quel
-        // qu'il soit.
-        <ModalCard
-          anim={anim}
-          pulseKey={stepIndex}
-          containerStyle={{ flex: 1, width: '100%', maxWidth: '100%', borderRadius: 0, borderWidth: 0 }}
-          style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 22, padding: 32 }}
-        >
-          <LinearGradient
-            colors={[c.accent, '#7c3aed']}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-            style={{
-              width: 108, height: 108, borderRadius: 30,
-              alignItems: 'center', justifyContent: 'center',
-              shadowColor: c.accent, shadowOpacity: 0.6, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 14,
-            }}
-          >
-            <View style={{ width: 84, height: 84, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
-              <Animated.Image source={require('./assets/icon.png')} style={{ width: 66, height: 66, borderRadius: 14 }} resizeMode="contain" />
-            </View>
-          </LinearGradient>
-
-          <View style={{ alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 28, color: c.text, textAlign: 'center' }}>{step.title}</Text>
-            <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 15, color: c.text, textAlign: 'center', lineHeight: 21, maxWidth: 300 }}>
-              {step.text}
-            </Text>
-          </View>
-
-          {dots}
-
-          <ModalButton onPress={suivant} backgroundColor={c.accent} style={{ paddingHorizontal: 52 }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>Suivant</Text>
-          </ModalButton>
-        </ModalCard>
-      ) : (
-        <ModalCard anim={anim} pulseKey={stepIndex}>
-          <Animated.Text style={{ fontSize: 40, transform: [{ scale: logoBounce }] }}>{step.emoji}</Animated.Text>
-          <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 19, color: c.text, marginTop: 12 }}>{step.title}</Text>
-          <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 14, color: c.text, lineHeight: 20, marginTop: 6 }}>{step.text}</Text>
-
-          <View style={{ marginTop: 2 }}>{dots}</View>
-
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
-            <ModalButton onPress={precedent} backgroundColor="#fff" style={{ width: 48 }}>
-              {/* Chevron (deux traits en "L" pivoté) plutôt qu'un triangle
-                  plein ou un caractère "‹", qui n'est jamais bien centré
-                  selon la police/le rendu. */}
-              <View style={{
-                width: 10, height: 10, marginLeft: 3,
-                borderLeftWidth: 2.5, borderBottomWidth: 2.5, borderColor: '#25303b',
-                transform: [{ rotate: '45deg' }],
-              }} />
-            </ModalButton>
-            <ModalButton onPress={suivant} backgroundColor={c.accent} style={{ flex: 1 }}>
-              <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>{isLast ? "C'est parti !" : 'Suivant'}</Text>
-            </ModalButton>
-          </View>
-        </ModalCard>
-      )}
     </ModalBackdrop>
   );
 }
@@ -2286,6 +2205,7 @@ function UpdateModal({ visible, mode, onAccept, onDismiss }: {
   onDismiss: () => void;
 }) {
   const c = useColors();
+  const texteSurAccent = useTexteSurAccent();
   const { anim, mounted } = useModalCardAnim(visible);
   // `displayedMode` ne se met à jour que quand la modale est (re)ouverte —
   // si on suivait `mode` directement, un changement de mode simultané à la
@@ -2300,9 +2220,14 @@ function UpdateModal({ visible, mode, onAccept, onDismiss }: {
   return (
     <ModalBackdrop mounted={mounted} anim={anim}>
       <ModalCard anim={anim} style={{ padding: 24, gap: 16 }}>
-        <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 20, color: c.text }}>
-          {ready ? '✅ Mise à jour prête' : '⬆️ Mise à jour disponible'}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ width: 40, height: 40, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: hexToRgba(ready ? '#2E9E5B' : c.accent, 0.16) }}>
+            <Icon name={ready ? 'valider' : 'notifications'} size={20} color={ready ? '#2E9E5B' : c.accent} />
+          </View>
+          <Text style={{ flex: 1, fontFamily: 'GrandParis-Bold', fontSize: 18, color: c.text }}>
+            {ready ? 'Mise à jour prête' : 'Mise à jour disponible'}
+          </Text>
+        </View>
 
         <Text style={{ fontFamily: 'GrandParis-Regular', fontSize: 13, color: c.text, lineHeight: 19 }}>
           {ready
@@ -2311,11 +2236,11 @@ function UpdateModal({ visible, mode, onAccept, onDismiss }: {
         </Text>
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <ModalButton onPress={onDismiss} backgroundColor="transparent" style={{ flex: 1, borderWidth: 1, borderColor: c.borderCard }}>
+          <ModalButton onPress={onDismiss} backgroundColor="transparent" style={{ flex: 1 }}>
             <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: c.textSub }}>Plus tard</Text>
           </ModalButton>
           <ModalButton onPress={onAccept} backgroundColor={c.accent} style={{ flex: 1 }}>
-            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: '#fff' }}>{ready ? 'Redémarrer' : 'Mettre à jour'}</Text>
+            <Text style={{ fontFamily: 'GrandParis-Bold', fontSize: 15, color: texteSurAccent }}>{ready ? 'Redémarrer' : 'Mettre à jour'}</Text>
           </ModalButton>
         </View>
       </ModalCard>
@@ -2339,12 +2264,50 @@ function useAdaptiveOrientationLock() {
 // ─── APP PRINCIPALE ───────────────────────────────────────────────────────────
 // Entrée de la barre de navigation. La pastille d'état actif n'est pas ici :
 // c'est un calque unique qui glisse d'une entrée à l'autre (voir AppInner).
-function NavItem({ actif, label, onPress, icone, couleurTexte }: {
-  actif: boolean; label: string; onPress: () => void; icone: React.ReactNode; couleurTexte: string;
+function NavItem({ id, actif, label, onPress, icone, couleurTexte }: {
+  id: 'gauche' | 'favoris' | 'accueil' | 'trafic' | 'scanner'; actif: boolean; label: string; onPress: () => void; icone: React.ReactNode; couleurTexte: string;
 }) {
+  // Petite animation propre à chaque icône quand son onglet DEVIENT actif (pas au lancement) :
+  // étoile qui tourne, maison qui rebondit, triangle qui se secoue, scanner qui pulse, point qui gonfle.
+  const p = useRef(new Animated.Value(0)).current;
+  const dejaVu = useRef(false);
+  useEffect(() => {
+    if (!dejaVu.current) { dejaVu.current = true; return; }
+    if (!actif) return;
+    p.setValue(0);
+    const duree = id === 'favoris' ? 650 : id === 'trafic' ? 600 : id === 'accueil' ? 550 : id === 'scanner' ? 950 : 420;
+    Animated.timing(p, { toValue: 1, duration: duree, easing: id === 'favoris' ? Easing.out(Easing.cubic) : Easing.linear, useNativeDriver: true }).start();
+  }, [actif]);
+  const kf = (entrees: number[], sorties: Array<number | string>) => p.interpolate({ inputRange: entrees, outputRange: sorties as any });
+  const transform =
+    id === 'favoris' ? [{ rotate: kf([0, 1], ['0deg', '360deg']) }, { scale: kf([0, 0.45, 1], [1, 1.3, 1]) }]
+    : id === 'accueil' ? [{ translateY: kf([0, 0.25, 0.5, 0.75, 1], [0, -7, 0, -3, 0]) }, { scale: kf([0, 0.25, 1], [1, 1.12, 1]) }]
+    : id === 'trafic' ? [{ rotate: kf([0, 0.2, 0.4, 0.6, 0.8, 1], ['0deg', '-16deg', '14deg', '-9deg', '5deg', '0deg']) }]
+    : id === 'scanner' ? []
+    : [{ scale: kf([0, 0.4, 1], [1, 1.7, 1]) }];
   return (
-    <TouchableOpacity style={styles.tabItem} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.tabPill}>{icone}</View>
+    <TouchableOpacity
+      ref={id === 'favoris' ? refCible('navFavoris') : id === 'trafic' ? refCible('navTrafic') : undefined}
+      style={styles.tabItem} onPress={onPress} activeOpacity={0.7}
+    >
+      <View style={styles.tabPill}>
+        <Animated.View style={{ transform }}>
+          {icone}
+          {/* Scanner : des ondes (comme les ondes NFC de l'icône) partent du côté de l'icône et s'élargissent en s'estompant. */}
+          {id === 'scanner' && [0, 0.22, 0.44].map((d, i) => (
+            <Animated.View
+              key={i}
+              pointerEvents="none"
+              style={{
+                position: 'absolute', left: 11, top: 6, width: 10, height: 10, borderRadius: 5,
+                borderWidth: 1.5, borderColor: '#F2B705',
+                opacity: kf([0, d, d + 0.1, d + 0.55, 1], [0, 0, 0.9, 0, 0]),
+                transform: [{ scale: kf([0, d, d + 0.55, 1], [0.2, 0.2, 2.6, 2.6]) }],
+              }}
+            />
+          ))}
+        </Animated.View>
+      </View>
       <Text style={[styles.tabLabel, { color: couleurTexte, fontFamily: actif ? 'GrandParis-Bold' : 'GrandParis-Medium' }]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -2366,8 +2329,25 @@ function AppInner() {
   const { width: screenWidth, height: SCREEN_H } = useWindowDimensions();
 
   const PANEL_H = SCREEN_H - insets.top;
+  const largeurVolet = Math.min(screenWidth, LARGEUR_MAX_VOLET);
+  const geo = useGeometrieBarres(NAV_BAR_HEIGHT, SEARCH_BAR_HEIGHT, 10);
+  const paysage = geo.paysage;
+  const largeurMaxTiroir = paysage ? LARGEUR_MAX_TIROIR_PAYSAGE : LARGEUR_MAX_TIROIR;
 
-  const [activeTab, setActiveTab] = useState<'accueil' | 'favoris' | 'trafic'>('accueil');
+  // 'favoris' et 'trafic' sont des tiroirs par-dessus la carte ; 'gauche' (« Bientôt », sans contenu) et
+  // 'scanner' sont de vraies pages plein écran (FullPageModal) et n'existent que si le Scanner
+  // Navigo (bêta) est activé dans Paramètres > Avancé.
+  const [activeTab, setActiveTab] = useState<'accueil' | 'favoris' | 'trafic' | 'gauche' | 'scanner'>('accueil');
+  // Incrémenté quand on touche l'onglet Trafic alors qu'il est déjà ouvert : ramène le volet à son menu principal.
+  const [retourTrafic, setRetourTrafic] = useState(0);
+  const traficDetailRef = useRef(false);
+  const [traficVueOuverte, setTraficVueOuverte] = useState(false);
+  const onDetailTrafic = useCallback((ouvert: boolean) => { traficDetailRef.current = ouvert; setTraficVueOuverte(ouvert); }, []);
+  const [scannerBeta, setScannerBeta] = useState(false);
+  useEffect(() => { AsyncStorage.getItem('@gp_scanner_beta').then(v => { if (v === '1') setScannerBeta(true); }).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!scannerBeta && (activeTab === 'scanner' || activeTab === 'gauche')) setActiveTab('accueil');
+  }, [scannerBeta, activeTab]);
   // Écran large (voir responsive.ts) : le tiroir ouvert reste affiché en
   // permanence (il ne glisse plus hors champ) et recouvre la carte comme sur
   // téléphone — la carte, elle, reste toujours plein écran (pas de resize,
@@ -2375,9 +2355,13 @@ function AppInner() {
   // les CONTRÔLES flottants (recherche, barre de nav...) à la zone non
   // recouverte, pour qu'ils ne s'affichent pas par-dessus le tiroir (voir
   // AccueilScreen et la barre de nav plus bas, tous deux zIndex plus élevé).
-  const isWideLayout = useIsWideLayout();
-  const mapLeftInset = isWideLayout && activeTab === 'favoris' ? WIDE_PANEL_INSET : 0;
-  const mapRightInset = isWideLayout && activeTab === 'trafic' ? WIDE_PANEL_INSET : 0;
+  // Paysage et téléphone : MÊMES menus, même comportement (tiroirs en verre qui glissent par-dessus la carte, gestes,
+  // barre de nav) ; seule la largeur des tiroirs change (plafonnée, voir LARGEUR_MAX_TIROIR). L'ancienne « mise en
+  // page large » (tiroir permanent à côté de la carte) est abandonnée : en paysage elle affichait des volets noirs
+  // vides et changeait tout le fonctionnement à la rotation.
+  const isWideLayout = false;
+  const mapLeftInset = 0;
+  const mapRightInset = 0;
   // Version animée de ces insets, pour que la barre de nav (voir plus bas)
   // glisse en douceur au lieu de sauter instantanément quand un tiroir
   // permanent s'ouvre/se ferme (changement de largeur du même ordre que le
@@ -2420,6 +2404,11 @@ function AppInner() {
     });
   }, []);
 
+  // Gardé pour permettre de le copier depuis Paramètres > Débogage (essais de notifications).
+  const [pushToken, setPushToken] = useState<string | null>(null);
+  // Autorisation des notifications et enregistrement de l'appareil. Au tout premier lancement, la demande n'arrive qu'après
+  // l'étape des alertes du tutoriel (ou à sa fin), au moment où elle a un sens.
+  const demanderNotifs = useCallback(() => { registerForPushNotificationsAsync().then(setPushToken); }, []);
   useEffect(() => {
     AsyncStorage.getItem('@gp_onboarding_seen').then(seen => {
       if (seen !== '1') {
@@ -2429,22 +2418,32 @@ function AppInner() {
         // marquer silencieusement "quoi de neuf" comme vu privait ces
         // utilisateurs existants de l'annonce, sans qu'ils l'aient jamais
         // vue (bug de la 3.2.0). On enchaîne donc avec "quoi de neuf" juste
-        // après le tuto (voir onFinish du OnboardingTour) au lieu de le
+        // après le tuto (voir terminerTuto) au lieu de le
         // supprimer.
         setShowOnboarding(true);
         AsyncStorage.setItem('@gp_onboarding_seen', '1').catch(() => {});
         return;
       }
+      demanderNotifs();
       checkWhatsNew();
     });
-  }, [checkWhatsNew]);
-  // Gardé pour permettre de le copier depuis Paramètres > Débogage — sans
-  // ça, tester une notif push demande de la ligne de commande (curl vers
-  // l'API Expo Push, ou passer par Firebase Console) pour se procurer le
-  // token de CET appareil. Avec le token copié, il suffit d'aller sur
-  // https://expo.dev/notifications, de le coller et d'envoyer.
-  const [pushToken, setPushToken] = useState<string | null>(null);
-  useEffect(() => { registerForPushNotificationsAsync().then(setPushToken); }, []);
+  }, [checkWhatsNew, demanderNotifs]);
+  // Toucher une notification d'alerte trafic : ouvre le volet Trafic sur la ligne concernée.
+  const [ligneAOuvrir, setLigneAOuvrir] = useState<{ id: string; n: number; alerte: AlerteRecue | null } | null>(null);
+  // Ouvrir une ligne depuis une alerte (notification ou pop-up) : le volet des horaires se replie et les paramètres se
+  // ferment, sinon la ligne s'ouvrait DERRIÈRE. La référence garde les fonctions du dernier rendu pour l'écouteur.
+  const ouvrirAlerteRef = useRef((_id: string, _alerte: AlerteRecue | null) => {});
+  ouvrirAlerteRef.current = (id, alerte) => {
+    if (panelIsOpenRef.current) fermerPanelRef.current();
+    setShowSettings(false);
+    setActiveTab('trafic');
+    setLigneAOuvrir({ id, n: Date.now(), alerte });
+  };
+  useEffect(() => ecouterToucherAlerteTrafic((id, alerte) => ouvrirAlerteRef.current(id, alerte)), []);
+  // Alerte sur l'une de mes lignes pendant que l'app est ouverte : petit pop-up en haut (toucher = ouvrir la ligne).
+  useEffect(() => ecouterAlerteTraficRecue(alerte => {
+    notifier(notifDAlerte(alerte, () => ouvrirAlerteRef.current(alerte.ligneId, alerte)));
+  }), []);
 
   // ── Mise à jour Play Store depuis l'app ──────────────────────────────────
   // require() différé partout ci-dessous : ces deux libs plantent à l'évaluation
@@ -2455,7 +2454,7 @@ function AppInner() {
   const inAppUpdates = useRef<SpInAppUpdatesType | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   // Fenêtre à flou affichée (ou en train de se fermer, ~0,6 s) → flous natifs coupés.
-  const fenetreFlou = showWhatsNew || showOnboarding || showUpdateModal;
+  const fenetreFlou = showWhatsNew || showUpdateModal;
   const [flouSuspendu, setFlouSuspendu] = useState(false);
   useEffect(() => {
     if (fenetreFlou) { setFlouSuspendu(true); return; }
@@ -2463,6 +2462,7 @@ function AppInner() {
     return () => clearTimeout(t);
   }, [fenetreFlou]);
   flouNatifActif = !flouSuspendu && !fenetreFlou;
+  autoriserFlouSurface(flouGlobalActif);
   const [updateReady, setUpdateReady] = useState(false);
   // true dès qu'une vraie mise à jour (pas le test dev) a été détectée ou
   // téléchargée, et reste vrai même après avoir tapé "Plus tard" — permet de
@@ -2470,6 +2470,11 @@ function AppInner() {
   // qu'elle se represente au prochain lancement de l'app.
   const [hasPendingUpdate, setHasPendingUpdate] = useState(false);
   const [updateDownloadingBg, setUpdateDownloadingBg] = useState(false);
+  // Téléchargement d'une mise à jour en arrière-plan : pilule du moteur, avec un rond qui tourne, tant qu'il dure.
+  useEffect(() => {
+    if (updateDownloadingBg) notifier({ cle: 'maj-telechargement', titre: 'Mise à jour...', chargement: true, duree: null });
+    else fermerNotif('maj-telechargement');
+  }, [updateDownloadingBg]);
   const [fakeUpdateTest, setFakeUpdateTest] = useState(false);
   const fakeUpdateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (fakeUpdateTimerRef.current) clearTimeout(fakeUpdateTimerRef.current); }, []);
@@ -2502,8 +2507,15 @@ function AppInner() {
   // l'app utilisable pendant le téléchargement en arrière-plan. On la rouvre
   // en mode "ready" une fois le téléchargement terminé, plutôt que de
   // redémarrer l'app tout seul sans prévenir.
+  // La mise à jour intégrée peut être refusée par le Play Store (ex. « compte de l'installation introuvable » après un
+  // changement de compte, vu le 2026-11-24) : plutôt que de se fermer sans rien dire, l'app ouvre la fiche Play Store de
+  // Grand Paname, où le bouton « Mettre à jour » passe par un autre chemin.
+  const ouvrirFichePlayStore = () => {
+    const id = 'fun.grandpaname.app';
+    Linking.openURL(`market://details?id=${id}`).catch(() => Linking.openURL(`https://play.google.com/store/apps/details?id=${id}`).catch(() => {}));
+  };
   const declarerMiseAJour = () => {
-    if (!inAppUpdates.current) { setShowUpdateModal(false); return; }
+    if (!inAppUpdates.current) { setShowUpdateModal(false); ouvrirFichePlayStore(); return; }
     try {
       const { IAUUpdateKind, IAUInstallStatus } = require('sp-react-native-in-app-updates');
       const onStatus = (status: { status: AndroidInstallStatus }) => {
@@ -2515,6 +2527,8 @@ function AppInner() {
         } else if (status.status === IAUInstallStatus.FAILED || status.status === IAUInstallStatus.CANCELED) {
           inAppUpdates.current?.removeStatusUpdateListener(onStatus);
           setUpdateDownloadingBg(false);
+          // Échec (pas une annulation voulue) : fiche Play Store.
+          if (status.status === IAUInstallStatus.FAILED) ouvrirFichePlayStore();
         }
       };
       inAppUpdates.current.addStatusUpdateListener(onStatus);
@@ -2525,10 +2539,12 @@ function AppInner() {
           logger.warn(`startUpdate: ${e?.message}`);
           inAppUpdates.current?.removeStatusUpdateListener(onStatus);
           setShowUpdateModal(false);
+          ouvrirFichePlayStore();
         });
     } catch (e: any) {
       logger.warn(`declarerMiseAJour: ${e?.message}`);
       setShowUpdateModal(false);
+      ouvrirFichePlayStore();
     }
   };
 
@@ -2579,6 +2595,18 @@ function AppInner() {
   };
 
   const handleOpenPendingUpdate = () => setShowUpdateModal(true);
+  // Arrêt d'exemple (« Me montrer avec Châtelet ») à retirer des favoris à la fin du tutoriel.
+  const exempleTutoRef = useRef<Gare | null>(null);
+  const terminerTuto = () => {
+    setShowOnboarding(false);
+    const exemple = exempleTutoRef.current;
+    if (exemple && estFavori(exemple.id)) basculerFavori(exemple);
+    exempleTutoRef.current = null;
+    if (gareActuelle) quitterVueArret();
+    setActiveTab('accueil');
+    demanderNotifs();
+    checkWhatsNew();
+  };
   const nativeSchedulesRef = useRef<SchedulesRef>(null);
   const svLayout = useSharedValue(0);
   const [panelLines, setPanelLines] = useState<LineChip[] | null>(null);
@@ -2613,9 +2641,16 @@ function AppInner() {
   const mapRef = useRef<MapWebViewRef | null>(null);
   const viderCacheCarte = useCallback(() => {
     mapRef.current?.clearCache();
-    if (Platform.OS === 'android') ToastAndroid.show('Cache de la carte vidé', ToastAndroid.SHORT);
+    notifier({ type: 'succes', titre: 'Cache de la carte vidé', cle: 'cache-carte' });
   }, []);
   const blurTargetRef = useRef<View | null>(null);
+  // Les paramètres sont posés AU-DESSUS de la zone floutée habituelle : quand ils sont ouverts, c'est EUX que le verre des
+  // notifications et des fenêtres doit flouter (sinon il montrait l'accueil, caché derrière).
+  const reglagesFlouRef = useRef<View | null>(null);
+  const [pageReglages, setPageReglages] = useState<PageParametres>('principal');
+  const retourReglagesRef = useRef<() => boolean>(() => false);
+  const [demandeAlertes, setDemandeAlertes] = useState(0);
+  const [reglagesFloutables, setReglagesFloutables] = useState(false);
 
   // ── Panel animé (Reanimated) ─────────────────────────────────────────────
   // Tout ce qui pilote le volet vit désormais en shared values Reanimated
@@ -2637,22 +2672,16 @@ function AppInner() {
   // qu'un geste de scroll est en cours. On ne met donc à jour que lorsque
   // les valeurs sources changent réellement.
   useEffect(() => {
-    snapHiddenSV.value = PANEL_H;
-    snapHalfSV.value   = PANEL_H - SCREEN_H * 0.50;
-    snapFullSV.value   = headerHeight > 0 ? headerHeight - insets.top + 8 : PANEL_H;
-    // Les trois lignes ci-dessus ne mettent à jour que les POINTS D'ANCRAGE
-    // — pas `panelY`, la position réellement affichée. Sans ça, après un
-    // changement de hauteur d'écran (rotation), `panelY` restait à
-    // l'ancienne position "hidden" — celle calculée pour la précédente
-    // hauteur d'écran (ex: paysage, plus petite). Cette ancienne valeur ne
-    // suffit plus à cacher le panneau une fois revenu à un écran plus haut
-    // (portrait) : le panneau réapparaissait, vide, coincé en haut de
-    // l'écran. On resynchronise instantanément (pas de spring ici, ce n'est
-    // pas un geste utilisateur) `panelY` sur la cible actuelle, quel que
-    // soit le snap en cours (hidden/half/full).
-    panelY.value = panelSnapSV.value === 'hidden' ? snapHiddenSV.value
-                 : panelSnapSV.value === 'half'   ? snapHalfSV.value
-                                                   : snapFullSV.value;
+    // ORDRE IMPORTANT : `panelY` d'abord, puis les points d'ancrage. Les écritures arrivent une par une sur le thread UI ;
+    // dans l'ordre inverse, il y avait une image où l'ancrage « rangé » était déjà le nouveau (798) et `panelY` encore
+    // l'ancien (354) : le style d'opacité ci-dessus jugeait le volet « pas rangé » et le laissait apparaître, vide.
+    const hidden = PANEL_H;
+    const half   = PANEL_H - SCREEN_H * 0.50;
+    const full   = headerHeight > 0 ? headerHeight - insets.top + 8 : PANEL_H;
+    panelY.value = panelSnapSV.value === 'hidden' ? hidden : panelSnapSV.value === 'half' ? half : full;
+    snapHiddenSV.value = hidden;
+    snapHalfSV.value   = half;
+    snapFullSV.value   = full;
   }, [PANEL_H, SCREEN_H, headerHeight, insets.top]);
 
   const panelY      = useSharedValue(PANEL_H);
@@ -2689,6 +2718,11 @@ function AppInner() {
 
   const panelAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: panelY.value }],
+    // Volet rangé = invisible. À la rotation, `panelY` garde une image la valeur « rangé » de l'ancienne orientation
+    // (paysage : plus petite) tant que l'effet de resynchronisation n'a pas tourné : le volet apparaissait alors, vide
+    // et noir, dans la moitié basse de l'écran. Tant que `panelY` n'a pas dépassé la position « rangé » connue, il est
+    // masqué (les deux valeurs restent d'accord entre elles, même périmées).
+    opacity: panelSnapSV.value === 'hidden' && panelY.value >= snapHiddenSV.value - 2 ? 0 : 1,
   }));
   const contentAnimatedStyle = useAnimatedStyle(() => ({
     height: contentH.value,
@@ -2889,20 +2923,26 @@ function AppInner() {
 
   // Pastille de la barre de nav : un seul calque qui glisse vers l'onglet actif.
   const [largeurBarreNav, setLargeurBarreNav] = useState(0);
-  const indexNav = useRef(new Animated.Value(1)).current;
+  // Entrées de la barre : 3 par défaut, 5 avec le Scanner Navigo (bêta) activé.
+  const entreesNav: Array<'gauche' | 'favoris' | 'accueil' | 'trafic' | 'scanner'> = scannerBeta
+    ? ['gauche', 'favoris', 'accueil', 'trafic', 'scanner']
+    : ['favoris', 'accueil', 'trafic'];
+  const nbEntreesNav = entreesNav.length;
+  const indexActifNav = Math.max(0, entreesNav.indexOf(activeTab));
+  const indexNav = useRef(new Animated.Value(indexActifNav)).current;
   useEffect(() => {
     Animated.spring(indexNav, {
-      toValue: activeTab === 'favoris' ? 0 : activeTab === 'accueil' ? 1 : 2,
+      toValue: indexActifNav,
       stiffness: 300, damping: 24, mass: 1, overshootClamping: true, useNativeDriver: true,
     }).start();
-  }, [activeTab]);
-  const largeurEntreeNav = largeurBarreNav > 0 ? (largeurBarreNav - 2 - 12) / 3 : 0;
+  }, [indexActifNav]);
+  const largeurEntreeNav = largeurBarreNav > 0 ? (largeurBarreNav - 2 - 12) / nbEntreesNav : 0;
   // Le flou d'un tiroir n'est monté que pendant qu'il est visible (le nombre de
   // flous simultanés sur la carte est limité, voir VERRE_FLOU_ZONES) : il reste
   // monté pendant l'animation de fermeture, sinon il disparaîtrait d'un coup.
   // Géométrie des tiroirs (téléphone), lue aussi par les gestes créés une seule fois.
   const geomTiroir = useRef({ top: 0, bottom: 0, larg: 0 });
-  geomTiroir.current = { top: headerHeight + 12, bottom: NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 12, larg: screenWidth * 0.82 };
+  geomTiroir.current = { top: paysage ? insets.top + 8 : headerHeight + 12, bottom: NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 12, larg: Math.min(screenWidth * 0.82, largeurMaxTiroir) };
   // Rectangle de verre d'un tiroir, envoyé à la carte. `tx` = décalage horizontal
   // (0 = ouvert, ±largeur d'écran = fermé) ; `anim` : la carte anime le passage
   // (transition CSS, sur son propre thread), sinon suit tel quel (doigt).
@@ -2910,7 +2950,7 @@ function AppInner() {
     const g = geomTiroir.current;
     return {
       id: tab === 'favoris' ? 'tiroir_fav' : 'tiroir_trafic',
-      x: tab === 'favoris' ? 0 : screenWidth - g.larg, y: g.top, b: g.bottom, w: g.larg,
+      x: tab === 'favoris' ? (paysage ? insets.left : 0) : screenWidth - g.larg - (paysage ? insets.right : 0), y: g.top, b: tab === 'trafic' && paysage ? insets.bottom + 8 : g.bottom, w: g.larg,
       r: tab === 'favoris' ? '0 28px 28px 0' : '28px 0 0 28px', o: '0 6px 24px rgba(0,0,0,0.28)', tx, anim, d: 450, nf: VERRE_FLOU_ZONES.tiroirs === 'natif',
     };
   };
@@ -3159,6 +3199,8 @@ function AppInner() {
         ressort(favSlideAnim, -screenWidth),
       ]).start();
     } else {
+      // Les pages plein écran (Bientôt, Scanner) rangent aussi le volet des horaires.
+      if (activeTab === 'gauche' || activeTab === 'scanner') fermerPanel();
       if (fermeParGesteRef.current) return;
       Animated.parallel([
         ressort(favSlideAnim, -screenWidth),
@@ -3183,13 +3225,15 @@ function AppInner() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (showBugFormRef.current) { setShowBugForm(false); return true; }
-      if (showSettingsRef.current) { setShowSettings(false); return true; }
+      if (showSettingsRef.current) { if (!retourReglagesRef.current()) setShowSettings(false); return true; }
       // On consomme l'événement (empêche de quitter l'app) sans fermer le
       // tuto : impossible de le passer, y compris via le bouton retour.
       if (showOnboardingRef.current) { return true; }
       if (showWhatsNewRef.current) { setShowWhatsNew(false); return true; }
       if (showUpdateModalRef.current) { handleUpdateDismiss(); return true; }
       if (panelIsOpenRef.current) { fermerPanelRef.current(); return true; }
+      // Dans le détail d'une ligne du Trafic, retour ferme d'abord le détail.
+      if (activeTabRef.current === 'trafic' && traficDetailRef.current) { setRetourTrafic(n => n + 1); return true; }
       if (activeTabRef.current !== 'accueil') { setActiveTab('accueil'); return true; }
       return false;
     });
@@ -3212,11 +3256,15 @@ function AppInner() {
   // favori de 72px).
   // Téléphone : tiroir pleine hauteur collé au bord (comme un tiroir de
   // navigation natif), entre le titre de l'app et la barre de nav.
-  const tiroirTop    = isWideLayout ? insets.top + 12 : headerHeight + 12;
-  const tiroirBottom = isWideLayout ? insets.bottom + 12 : NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 12;
+  // Paysage : le tiroir monte jusqu'en haut (il passe sur l'en-tête de son côté) pour gagner de la hauteur.
+  const tiroirTop    = paysage ? insets.top + 8 : headerHeight + 12;
+  const tiroirBottom = NAV_BAR_BOTTOM + NAV_BAR_HEIGHT + 12;
+  const tiroirBottomTrafic = paysage ? insets.bottom + 8 : tiroirBottom;   // paysage : rien sous le tiroir de droite
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: 'transparent' }} edges={['left', 'right']}>
+    // Plus de SafeAreaView (marges gauche / droite) : il rétrécissait TOUTE l'app à côté de la caméra en paysage, d'où une bande
+    // grise. La carte et les fonds vont jusqu'au bord ; chaque élément gère lui-même ses marges de sécurité (`useSafeAreaInsets`).
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
       {/* `translucent`/`backgroundColor` retirés (SDK 55+) : la barre de statut
           est désormais toujours translucide/transparente nativement (edge-to-
           edge obligatoire), ces props n'existent plus. */}
@@ -3234,7 +3282,7 @@ function AppInner() {
         estFavori={estFavori}
         onHeaderLayout={setHeaderHeight}
         onGareChoisie={ouvrirGare}
-        onOpenSettings={() => setShowSettings(true)}
+        onOpenSettings={() => { setPageReglages('principal'); setShowSettings(true); }}
         onClosePanel={() => setActiveTab('accueil')}
         onMapTapped={fermerPanel}
         updateDownloadingBg={updateDownloadingBg}
@@ -3263,7 +3311,7 @@ function AppInner() {
             // permanence à côté de la carte (pas juste de passage comme sur
             // téléphone), donc autant lui laisser moins de place pour que
             // la carte en garde davantage.
-            isWideLayout ? { maxWidth: WIDE_PANEL_WIDTH } : styles.sideCardFavoris,
+            styles.sideCardFavoris, { maxWidth: largeurMaxTiroir, left: paysage ? insets.left : 0 },
             { top: tiroirTop, bottom: tiroirBottom, backgroundColor: isWideLayout ? c.bg : teinteVerre(isDark, c, false, 'tiroirs'), ...(!isWideLayout && isDark ? { borderColor: c.borderCard } : null), transform: [{ translateX: favSlideAnim }] }
           ]}>
             {!isWideLayout && flouFav && <CoucheVerre zone="tiroirs" />}
@@ -3273,14 +3321,32 @@ function AppInner() {
           </Animated.View>
           <Animated.View {...(isWideLayout ? {} : swipeTrafic.panHandlers)} style={[
             styles.sideCard, styles.sideCardRight,
-            isWideLayout ? { maxWidth: WIDE_PANEL_WIDTH } : styles.sideCardTrafic,
-            { top: tiroirTop, bottom: tiroirBottom, backgroundColor: isWideLayout ? c.bg : teinteVerre(isDark, c, false, 'tiroirs'), ...(!isWideLayout && isDark ? { borderColor: c.borderCard } : null), transform: [{ translateX: traficSlideAnim }] }
+            styles.sideCardTrafic, { maxWidth: largeurMaxTiroir, right: paysage ? insets.right : 0 },
+            { top: tiroirTop, bottom: tiroirBottomTrafic, backgroundColor: isWideLayout ? c.bg : teinteVerre(isDark, c, false, 'tiroirs'), ...(!isWideLayout && isDark ? { borderColor: c.borderCard } : null), transform: [{ translateX: traficSlideAnim }] }
           ]}>
             {!isWideLayout && flouTrafic && <CoucheVerre zone="tiroirs" />}
             <View style={[styles.cardContentWrapper, !isWideLayout && { paddingTop: 20, paddingBottom: 16 }]}>
-              <TraficScreen />
+              <TraficScreen actif={activeTab === 'trafic'} verre={!isWideLayout} retour={retourTrafic} onDetail={onDetailTrafic} ouvrirId={ligneAOuvrir} demandeAlertes={demandeAlertes} />
             </View>
           </Animated.View>
+        </>
+      )}
+
+      {/* Pages plein écran (Scanner Navigo en bêta, « Bientôt ») : empilées sous la barre de navigation. */}
+      {scannerBeta && (
+        <>
+          <FullPageModal visible={activeTab === 'scanner'} cote="droite">
+            <ScannerScreen active={activeTab === 'scanner'} />
+          </FullPageModal>
+          <FullPageModal visible={activeTab === 'gauche'} cote="gauche">
+            <PanelLayout title="Bientôt" subtitle="Cet onglet n'a pas encore de contenu.">
+              <PanelEmptyState
+                icon={<Icon name="info-trafic" size={44} color={c.textSub} />}
+                title="Bientôt disponible"
+                description="Une nouvelle fonctionnalité arrive ici dans une prochaine version."
+              />
+            </PanelLayout>
+          </FullPageModal>
         </>
       )}
 
@@ -3312,13 +3378,14 @@ function AppInner() {
           icône, même libellé) ; seul l'état actif change, avec une pastille
           qui apparaît en ressort. */}
       <View
-        style={[styles.floatingTabBar, { backgroundColor: teinteVerre(isDark, c, true, 'nav'), ...bordureVerre(isDark, c), boxShadow: [{ offsetX: 0, offsetY: 7, blurRadius: 16, color: 'rgba(0,0,0,0.26)' }] }]}
+        style={[styles.floatingTabBar, { left: geo.navLeft, width: geo.navWidth, backgroundColor: teinteVerre(isDark, c, true, 'nav'), ...bordureVerre(isDark, c), boxShadow: [{ offsetX: 0, offsetY: 7, blurRadius: 16, color: 'rgba(0,0,0,0.26)' }] }]}
         onLayout={(e) => setLargeurBarreNav(e.nativeEvent.layout.width)}
       >
         <CoucheVerre zone="nav" rayon={30} />
-        {panelIsOpen && flouGlobalActif && flouNatifActif && VERRE_FLOU_ZONES.nav !== false && (
+        {panelIsOpen && !paysage && flouGlobalActif && flouNatifActif && VERRE_FLOU_ZONES.nav !== false && (
           <FlouNavSurPanneau
             panelY={panelY} hautVolet={SCREEN_H - PANEL_H} navTop={SCREEN_H - NAV_BAR_BOTTOM - NAV_BAR_HEIGHT}
+            largeurFlou={Math.max(0, Math.min(geo.navWidth, largeurVolet - geo.navLeft))}
             cible={panelBlurRef} isDark={isDark} teinte={isDark ? hexToRgba(c.bgCard, 0.62) : 'rgba(255,255,255,0.62)'}
           />
         )}
@@ -3327,43 +3394,40 @@ function AppInner() {
             pointerEvents="none"
             style={[styles.tabItem, {
               position: 'absolute', top: 0, bottom: 0, left: 6, width: largeurEntreeNav, flex: 0,
-              transform: [{ translateX: indexNav.interpolate({ inputRange: [0, 1, 2], outputRange: [0, largeurEntreeNav, 2 * largeurEntreeNav] }) }],
+              transform: [{ translateX: indexNav.interpolate({ inputRange: entreesNav.map((_, i) => i), outputRange: entreesNav.map((_, i) => i * largeurEntreeNav) }) }],
             }]}
           >
             <View style={[styles.tabPill, { backgroundColor: c.pillCenter }]} />
             <Text style={[styles.tabLabel, { opacity: 0 }]}>Accueil</Text>
           </Animated.View>
         )}
-        <NavItem
-          actif={activeTab === 'favoris'} label="Favoris" onPress={() => setActiveTab('favoris')}
-          couleurTexte={activeTab === 'favoris' ? c.text : c.textTab}
-          icone={activeTab === 'favoris'
-            ? <IconFavorisCouleur size={22} dotColor={isDark ? '#FFFFFF' : '#0F2544'} />
-            : <Icon name="favoris" size={22} color={c.textTab} />}
-        />
-        <NavItem
-          actif={activeTab === 'accueil'} label="Accueil" onPress={() => setActiveTab('accueil')}
-          couleurTexte={activeTab === 'accueil' ? c.text : c.textTab}
-          icone={activeTab === 'accueil'
-            ? <IconAccueilCouleur size={22} dotColor={isDark ? '#FFFFFF' : '#0F2544'} />
-            : <Icon name="accueil" size={22} color={c.textTab} />}
-        />
-        <NavItem
-          actif={activeTab === 'trafic'} label="Trafic" onPress={() => setActiveTab('trafic')}
-          couleurTexte={activeTab === 'trafic' ? c.text : c.textTab}
-          icone={activeTab === 'trafic'
-            ? <IconInfoTraficCouleur size={22} dotColor={isDark ? '#FFFFFF' : '#0F2544'} />
-            : <Icon name="info-trafic" size={22} color={c.textTab} />}
-        />
+        {entreesNav.map((id) => {
+          const actif = activeTab === id;
+          const point = isDark ? '#FFFFFF' : '#0F2544';
+          const def = {
+            gauche: { label: 'Bientôt', icone: <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: actif ? point : c.textTab }} /> },
+            favoris: { label: 'Favoris', icone: actif ? <IconFavorisCouleur size={22} dotColor={point} /> : <Icon name="favoris" size={22} color={c.textTab} /> },
+            accueil: { label: 'Accueil', icone: actif ? <IconAccueilCouleur size={22} dotColor={point} /> : <Icon name="accueil" size={22} color={c.textTab} /> },
+            trafic: { label: 'Trafic', icone: actif ? <IconInfoTraficCouleur size={22} dotColor={point} /> : <Icon name="info-trafic" size={22} color={c.textTab} /> },
+            scanner: { label: 'Scanner', icone: actif ? <IconScannerNavigoCouleur size={22} dotColor={point} /> : <Icon name="scanner-navigo" size={22} color={c.textTab} /> },
+          }[id];
+          return (
+            <NavItem key={id} id={id} actif={actif} label={def.label} onPress={() => { if (id === 'trafic' && activeTab === 'trafic') setRetourTrafic(n => n + 1); setActiveTab(id); }} couleurTexte={actif ? c.text : c.textTab} icone={def.icone} />
+          );
+        })}
       </View>
       </Animated.View>
 
-      {/* Panel gare : bottom sheet animé */}
-      <View style={[StyleSheet.absoluteFill, { zIndex: 500, elevation: 0 }]} pointerEvents="box-none">
-        <ReanimatedLib.View style={[styles.garePanel, { height: PANEL_H, backgroundColor: c.bg }, panelAnimatedStyle]}>
+      {/* Panel gare : bottom sheet animé.
+          RÈGLE ABSOLUE contre le « volet fantôme » (volet vide à mi-écran, vu à l'ouverture de l'app et après une
+          rotation) : sans arrêt, rien n'est visible ni touchable. La position du volet vient de valeurs animées qui
+          peuvent se désaccorder quand les dimensions de l'écran changent ; `gareActuelle`, lui, ne ment pas (il reste
+          renseigné jusqu'à la fin de l'animation de fermeture, voir quitterVueArret). */}
+      <View style={[StyleSheet.absoluteFill, { zIndex: 500, elevation: 0, opacity: gareActuelle ? 1 : 0 }]} pointerEvents={gareActuelle ? 'box-none' : 'none'}>
+        <ReanimatedLib.View style={[styles.garePanel, { height: PANEL_H, ...(paysage ? { left: geo.rechercheLeft, width: geo.rechercheWidth, right: undefined } : { width: largeurVolet, right: undefined }), backgroundColor: c.bg }, panelAnimatedStyle]}>
 
           <GestureDetector gesture={headerPanGesture}>
-            <View style={styles.dragZone}>
+            <View ref={refCible('volet')} collapsable={false} style={styles.dragZone}>
               <View style={[styles.dragBar, { backgroundColor: c.dragBar }]} />
             </View>
           </GestureDetector>
@@ -3392,7 +3456,7 @@ function AppInner() {
                   </TouchableOpacity>
                 )}
                 {gareActuelle && !gareActuelle.osmOnly && (
-                  <View style={[styles.sheetBoutonAction, { backgroundColor: c.btnBg }]}>
+                  <View ref={refCible('etoile')} collapsable={false} style={[styles.sheetBoutonAction, { backgroundColor: c.btnBg }]}>
                     <FavoriStar
                       active={estFavori(gareActuelle.id)}
                       onPress={() => basculerFavori({ id: gareActuelle.id, label: gareActuelle.label })}
@@ -3486,30 +3550,55 @@ function AppInner() {
       </BlurTargetView>
 
       {/* Modal paramètres */}
-      <SettingsModal onReportBug={() => setShowBugForm(true)} onClearMapCache={viderCacheCarte} visible={showSettings} onClose={() => setShowSettings(false)} showDebugOverlay={showDebugOverlay} setShowDebugOverlay={(v) => { setShowDebugOverlay(v); AsyncStorage.setItem('@gp_debug_overlay', v ? '1' : '0').catch(() => {}); }} flouActif={flouActif} setFlouActif={(v) => { setFlouActif(v); AsyncStorage.setItem('@gp_debug_flou', v ? '1' : '0').catch(() => {}); }} pushToken={pushToken} onOpenGhostStop={() => { ouvrirGare(GHOST_STOP_ID, GHOST_STOP_LABEL); setShowSettings(false); }} onReplayWhatsNew={() => { AsyncStorage.removeItem('@gp_whatsnew_seen_version').catch(() => {}); setShowWhatsNew(true); }} onTestUpdateModal={() => { setUpdateReady(false); setFakeUpdateTest(true); setShowUpdateModal(true); }} onReplayOnboarding={() => { setActiveTab('accueil'); setShowOnboarding(true); }} hasPendingUpdate={hasPendingUpdate} onOpenPendingUpdate={handleOpenPendingUpdate} />
+      <SettingsModal pageDemandee={pageReglages} retourRef={retourReglagesRef} onAjouterLigne={() => { setShowSettings(false); setActiveTab('trafic'); setDemandeAlertes(n => n + 1); }} cibleFlouRef={reglagesFlouRef} onCibleFlou={setReglagesFloutables} onReportBug={() => setShowBugForm(true)} onClearMapCache={viderCacheCarte} visible={showSettings} onClose={() => setShowSettings(false)} showDebugOverlay={showDebugOverlay} setShowDebugOverlay={(v) => { setShowDebugOverlay(v); AsyncStorage.setItem('@gp_debug_overlay', v ? '1' : '0').catch(() => {}); }} flouActif={flouActif} setFlouActif={(v) => { setFlouActif(v); AsyncStorage.setItem('@gp_debug_flou', v ? '1' : '0').catch(() => {}); }} scannerBeta={scannerBeta} setScannerBeta={(v) => { setScannerBeta(v); AsyncStorage.setItem('@gp_scanner_beta', v ? '1' : '0').catch(() => {}); }} pushToken={pushToken} onOpenGhostStop={() => { ouvrirGare(GHOST_STOP_ID, GHOST_STOP_LABEL); setShowSettings(false); }} onReplayWhatsNew={() => { AsyncStorage.removeItem('@gp_whatsnew_seen_version').catch(() => {}); setShowWhatsNew(true); }} onTestUpdateModal={() => { setUpdateReady(false); setFakeUpdateTest(true); setShowUpdateModal(true); }} onReplayOnboarding={() => { setActiveTab('accueil'); setShowOnboarding(true); }} hasPendingUpdate={hasPendingUpdate} onOpenPendingUpdate={handleOpenPendingUpdate} />
       <BugReportModal visible={showBugForm} onClose={() => setShowBugForm(false)} />
-      <WhatsNewModal visible={showWhatsNew} onClose={() => setShowWhatsNew(false)} onOpenChangelog={() => setShowSettings(true)} />
-      <OnboardingTour
-        visible={showOnboarding}
-        onFinish={() => { setShowOnboarding(false); checkWhatsNew(); }}
-        steps={[
-          { key: 'welcome', emoji: '👋', title: 'Bienvenue sur Grand Paname', text: "Naviguez le Grand Paris, tout simplement !\n Découvrez votre nouveau compagnon de transport en Île-de-France." },
-          { key: 'search', emoji: '🔎', title: 'Vos horaires en un clic !', text: "Tapez le nom d'un arrêt dans la barre de recherche pour accéder à tous ses horaires en un instant.\nVous pouvez également utiliser la géolocalisation pour trouver les arrêts à proximité." },
-          { key: 'map', emoji: '🗺️', title: 'Explorez la carte', text: 'Accédez au plan du réseau et cliquez directement sur un arrêt pour voir ses horaires, ligne par ligne.' },
-          { key: 'favoris', emoji: '⭐', title: 'Retrouve tes favoris', text: "Ajoute un arrêt en favori avec l'étoile dans son panneau d'horaires : il apparaîtra dans l'onglet Favoris pour un accès rapide." },
-          { key: 'wip', emoji: '🚧', title: 'Work in Progress', text: "L'application est encore en développement : certaines fonctionnalités sont en cours de construction.\nMerci pour votre patience et vos retours !" },
-        ]}
-      />
+      <BlurTargetContext.Provider value={reglagesFloutables ? reglagesFlouRef : blurTargetRef}>
+      <WhatsNewModal visible={showWhatsNew} onClose={() => setShowWhatsNew(false)} onOpenChangelog={() => { setPageReglages('historique'); setShowSettings(true); }} />
       <UpdateModal
         visible={showUpdateModal}
         mode={updateReady ? 'ready' : 'prompt'}
         onAccept={handleUpdateAccept}
         onDismiss={handleUpdateDismiss}
       />
+      {/* Tutoriel guidé (premier lancement, ou rejoué depuis les paramètres). */}
+      <TutoGuide
+        visible={showOnboarding}
+        etat={{
+          gareOuverte: panelIsOpen && !!gareActuelle,
+          gareEnFavori: !!gareActuelle && estFavori(gareActuelle.id),
+          onglet: activeTab,
+          vueTraficOuverte: traficVueOuverte,
+        }}
+        onEtape={(id: EtapeId) => {
+          if (id === 'bienvenue') { exempleTutoRef.current = null; setShowSettings(false); }
+          // La barre de recherche doit être libre : on quitte l'arrêt affiché.
+          if (id === 'bienvenue' || id === 'recherche') { setActiveTab('accueil'); if (gareActuelle) quitterVueArret(); }
+          // Le volet des horaires passerait devant le tiroir des favoris.
+          if (id === 'favoris' && gareActuelle) quitterVueArret();
+          if (id === 'alertes' && traficVueOuverte) setRetourTrafic(n => n + 1);
+          if (id === 'fin') demanderNotifs();
+        }}
+        onPasser={terminerTuto}
+        onFin={terminerTuto}
+        onExemple={async () => {
+          try {
+            const [gare] = await searchGares('Châtelet');
+            if (!gare) return false;
+            // Retiré à la fin seulement s'il n'était pas déjà dans les favoris.
+            exempleTutoRef.current = estFavori(gare.id) ? null : { id: gare.id, label: gare.label };
+            Keyboard.dismiss();
+            ouvrirGare(gare.id, gare.label);
+            return true;
+          } catch { return false; }
+        }}
+      />
+      {/* Notifications internes de l'app (voir notifs.ts) : en haut, au-dessus de tout ; les pilules sous le titre. */}
+      <NotifCentre basTitre={headerHeight} />
+      </BlurTargetContext.Provider>
 
       </BlurCarteContext.Provider>
       </BlurTargetContext.Provider>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -3552,12 +3641,6 @@ const styles = StyleSheet.create({
   },
 
   // Pilule "mise à jour en cours" (sous le header)
-  updateBgPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    borderRadius: 20, paddingVertical: 6, paddingHorizontal: 12, overflow: 'hidden',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0, shadowRadius: 8, elevation: 0,
-  },
 
   // Barre de recherche
   bottomSearchBar: {
@@ -3638,8 +3721,8 @@ const styles = StyleSheet.create({
   sideCardLeft: { left: 12 },
   sideCardRight: { right: 12 },
   // Téléphone : collé au bord, arrondi seulement côté carte, sans marge.
-  sideCardFavoris: { left: 0, width: '82%', elevation: 0, shadowOpacity: 0, borderRadius: 0, borderWidth: 1, borderLeftWidth: 0, borderColor: 'rgba(255,255,255,0.35)', borderTopRightRadius: 28, borderBottomRightRadius: 28 },
-  sideCardTrafic: { right: 0, width: '82%', elevation: 0, shadowOpacity: 0, borderRadius: 0, borderWidth: 1, borderRightWidth: 0, borderColor: 'rgba(255,255,255,0.35)', borderTopLeftRadius: 28, borderBottomLeftRadius: 28 },
+  sideCardFavoris: { left: 0, width: '82%', maxWidth: LARGEUR_MAX_TIROIR, elevation: 0, shadowOpacity: 0, borderRadius: 0, borderWidth: 1, borderLeftWidth: 0, borderColor: 'rgba(255,255,255,0.35)', borderTopRightRadius: 28, borderBottomRightRadius: 28 },
+  sideCardTrafic: { right: 0, width: '82%', maxWidth: LARGEUR_MAX_TIROIR, elevation: 0, shadowOpacity: 0, borderRadius: 0, borderWidth: 1, borderRightWidth: 0, borderColor: 'rgba(255,255,255,0.35)', borderTopLeftRadius: 28, borderBottomLeftRadius: 28 },
   cardContentWrapper: { flex: 1, paddingTop: 24, paddingHorizontal: 18, paddingBottom: 16 },
 
   // Panel gare
@@ -3672,7 +3755,7 @@ const styles = StyleSheet.create({
   },
   // Cartes au gabarit des volets : mêmes coins et même ombre douce (voir PanelLayout).
   settingsCard: {
-    marginHorizontal: 16, borderRadius: PANEL_CARD_RADIUS, borderWidth: 1,
+    marginHorizontal: 16, marginBottom: 10, borderRadius: PANEL_CARD_RADIUS, borderWidth: 1,
     overflow: 'hidden', padding: 16,
     shadowColor: '#1a2a4a', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 6, elevation: 2,
   },
@@ -3683,7 +3766,10 @@ const styles = StyleSheet.create({
     gap: 5, paddingVertical: 9, borderRadius: 13, backgroundColor: 'transparent',
   },
   themeOptionLabel: { fontSize: 13, fontFamily: 'GrandParis-Medium' },
-  aProposHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  identite: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 74 },
+  identiteLogo: { width: 50, height: 50, borderRadius: 13, resizeMode: 'contain' },
+  identiteNom: { fontSize: 19, fontFamily: 'GrandParis-Bold' },
+  identiteVersion: { fontSize: 13, fontFamily: 'GrandParis-Light' },
   aProposLogo: { width: 44, height: 44, borderRadius: 12, resizeMode: 'contain' },
   aProposNom: { fontSize: 16, fontFamily: 'GrandParis-Bold' },
   aProposVersion: { fontSize: 13, fontFamily: 'GrandParis-Light', marginTop: 2 },
@@ -3711,6 +3797,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#5e4bb6', borderRadius: 20, paddingHorizontal: 8, paddingVertical: 2,
   },
   codenameBadgeText: { color: '#fff', fontSize: 11, fontFamily: 'GrandParis-Medium' },
+  dernieresNotes: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 4, paddingTop: 10, paddingBottom: 12 },
+  toutesNotes: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 46, paddingHorizontal: 4, borderTopWidth: StyleSheet.hairlineWidth },
   changelogRow: {
     flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 16,
   },

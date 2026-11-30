@@ -5,7 +5,49 @@ export type ChangelogEntry = {
   content: string;
 };
 
+// Rédaction (demande de l'utilisateur) : les corrections de bugs sont TOUJOURS à la fin de la liste, chacune au format
+// « Correction d'un bug … ». Les nouveautés et améliorations passent avant.
 export const CHANGELOGS: ChangelogEntry[] = [
+  {
+    version: '3.4.1',
+    date: '27 novembre 2026',
+    content: `**🛠️ Améliorations et Corrections**
+* Les paramètres ont été entièrement repensés, plus compacts et aux couleurs de l'app, et le tutoriel a été revu.
+* Nouvelle page Notifications : choisis tes alertes (toutes, perturbations et interruptions, ou interruptions seules), gère tes lignes suivies et règle les alertes dans l'app. Elles sont aussi rangées en trois catégories Android.
+* Les notifications, fenêtres et messages de l'app ont un nouveau style, avec le verre dépoli et des animations plus fluides.
+* Info trafic : les perturbations s'affichent plus vite, les bus que tu suis restent visibles avec leur état, et consulter la perturbation d'une ligne retire ses notifications.
+* La barre de recherche des bus accompagne le clavier en douceur.
+* Carte : le mode sombre est moins éblouissant et le mode OLED a un fond vraiment noir.
+* Correction d'un bug où la notification d'une ligne de bus n'affichait pas la perturbation à son ouverture.
+* Correction d'un bug où le volet des horaires pouvait cacher la ligne ouverte depuis une alerte, ou apparaître vide au milieu de l'écran.
+* Correction d'un bug d'affichage du flou et des ombres en mode paysage et après une rotation.
+* Correction d'un bug où les lignes de transport clignotaient sur la carte pendant un zoom.
+* Correction d'un bug où une alerte reçue avec l'app ouverte s'affichait deux fois.
+* Correction d'un bug où la mise à jour intégrée pouvait échouer sans rien afficher : la fiche Play Store s'ouvre désormais.
+
+Bon voyage !`,
+  },
+  {
+    version: '3.4.0',
+    date: '24 novembre 2026',
+    codename: 'Emmental',
+    content: `**🚀 Nouveautés**
+* Chers voyageurs, votre app passe en version 3.4.0 Emmental ! J'espère que ces nouveautés vous plairons !
+* Info trafic : l'état de toutes les lignes de Train / RER, métro, tramway, câble et bus en un coup d'œil, dans le nouveau volet Trafic. La recherche vous permet de trouver n'importe quelle ligne de bus.
+* Alertes trafic : choisis tes lignes avec la cloche du volet Trafic et reçois une notification dès qu'une nouvelle perturbation ou une interruption touche l'une d'elles, avec le détail de l'annonce. Quand l'app est ouverte, un petit pop-up t'avertit directement.
+* Mode paysage repensé : mêmes menus qu'en portrait avec une disposition adaptée, barre de navigation et de recherche côte à côte, volet des horaires sur le côté.
+
+**🛠️ Améliorations et Corrections**
+* La barre de navigation a été revue pour une meilleure navigation.
+* Carte : correction des carreaux qui s'affichaient à des niveaux de zoom différents, et teinte bleue plus douce.
+* Les zones de flou suivent mieux la rotation de l'écran, et la zone autour de la caméra n'est plus grise.
+* Correction d'un bug d'animation sur l'ouverture et la fermeture des paramètres avancés.
+* L'icône des notifications dans la barre d'état est maintenant une silhouette du logo, comme le veulent les normes d'Android.
+* La carte s'affiche plus sûrement au lancement, même quand le réseau est mauvais.
+* La chaîne WhatsApp a été retirée de la liste des liens.
+
+Bon voyage !`,
+  },
   {
     version: '3.3.3',
     date: '1er octobre 2026',

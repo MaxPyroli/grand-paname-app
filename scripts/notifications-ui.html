@@ -92,6 +92,7 @@
         <label class="champ"><span>Message <b id="cMessage">0/300</b></span>
           <textarea id="message" maxlength="300" placeholder="Le texte qui s'affichera sous le titre"></textarea>
         </label>
+        <p class="petit" style="margin:0"><span id="etatBrouillon">Brouillon : rien d'enregistré.</span> <a href="#" id="effacerBrouillon" style="display:none">Effacer le brouillon</a></p>
       </section>
 
       <section class="carte">
@@ -147,6 +148,7 @@
 const SECRET = "__SECRET__";
 const CATEGORIES = __CATEGORIES__;
 const ERREUR_FIREBASE = __ERREUR_FIREBASE__;
+const VARIANTE = new URLSearchParams(location.search).get('variante') || 'stable';
 
 const MODELES = {
   maj: [
@@ -183,12 +185,46 @@ function depuis(iso) {
   return `il y a ${Math.round(min / 1440)} j`;
 }
 
+// ── Brouillon : le texte écrit est enregistré tout seul (0,6 s après la dernière frappe) et revient à la réouverture. ──
+let minuteurBrouillon = null;
+function etatBrouillon(b) {
+  const heure = b && b.enregistreLe ? new Date(b.enregistreLe).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : null;
+  $('etatBrouillon').textContent = b ? `Brouillon enregistré à ${heure}.` : "Brouillon : rien d'enregistré.";
+  $('effacerBrouillon').style.display = b ? '' : 'none';
+}
+function planifierBrouillon() {
+  clearTimeout(minuteurBrouillon);
+  minuteurBrouillon = setTimeout(async () => {
+    try {
+      const r = await api('api/brouillon', { method: 'PUT', body: JSON.stringify({ categorie, titre: $('titre').value, message: $('message').value }) });
+      etatBrouillon(r.brouillon);
+    } catch { $('etatBrouillon').textContent = "Brouillon non enregistré (outil arrêté ?)."; }
+  }, 600);
+}
+async function restaurerBrouillon() {
+  try {
+    const { brouillon } = await api('api/brouillon');
+    if (brouillon && !$('titre').value && !$('message').value) {
+      categorie = CATEGORIES.some(c => c.id === brouillon.categorie) ? brouillon.categorie : categorie;
+      $('titre').value = brouillon.titre || ''; $('message').value = brouillon.message || '';
+      afficherCategories(); afficherModeles(); majApercu();
+    }
+    etatBrouillon(brouillon);
+  } catch { /* pas de brouillon lisible : on repart de zéro */ }
+}
+$('effacerBrouillon').onclick = async e => {
+  e.preventDefault();
+  clearTimeout(minuteurBrouillon);
+  try { await api('api/brouillon', { method: 'DELETE' }); } catch { /* sans gravité */ }
+  $('titre').value = ''; $('message').value = ''; majApercu(); etatBrouillon(null);
+};
+
 function afficherCategories() {
   $('categories').innerHTML = CATEGORIES.map(c => `
     <div class="cat ${c.id === categorie ? 'actif' : ''}" data-id="${c.id}">
       <span class="e">${c.emoji}</span><span class="n">${echapper(c.nom)}</span>
     </div>`).join('');
-  $('categories').querySelectorAll('.cat').forEach(el => el.onclick = () => { categorie = el.dataset.id; afficherCategories(); afficherModeles(); majApercu(); });
+  $('categories').querySelectorAll('.cat').forEach(el => el.onclick = () => { categorie = el.dataset.id; afficherCategories(); afficherModeles(); majApercu(); planifierBrouillon(); });
 }
 
 function afficherModeles() {
@@ -221,11 +257,11 @@ function majCible() {
 
 async function chargerAppareils() {
   try {
-    const rep = await api('/api/appareils');
+    const rep = await api('api/appareils?variante=' + VARIANTE);
     appareils = rep.appareils;
     $('noteNettoyage').textContent = rep.supprimes ? `${rep.supprimes} ancien(s) jeton(s) du même téléphone supprimé(s).` : '';
     $('etat').textContent = `${appareils.length} appareil(s) enregistré(s)`;
-    $('libTous').textContent = `Tous les appareils (${appareils.length})`;
+    $('libTous').textContent = `Tous les appareils ${{stable:'stable',dev:'dev',toutes:''}[VARIANTE]} (${appareils.length})`;
     $('libRecents').textContent = `Appareils actifs, vus depuis 30 jours (${nbRecents()})`;
     $('appareil').innerHTML = appareils.map(a =>
       `<option value="${echapper(a.token)}">${echapper(a.plateforme)} · v${echapper(a.version)} · ${depuis(a.maj)} · ${echapper(courtToken(a.token))}</option>`).join('');
@@ -239,7 +275,7 @@ async function chargerAppareils() {
 
 async function chargerHistorique() {
   try {
-    const { historique } = await api('/api/historique');
+    const { historique } = await api('api/historique');
     if (historique.length === 0) { $('historique').textContent = "Aucun envoi pour l'instant."; return; }
     $('historique').innerHTML = `<table><thead><tr><th>Date</th><th>Catégorie</th><th>Message</th><th>Livrés</th><th></th></tr></thead><tbody>` +
       historique.map((h, i) => {
@@ -253,7 +289,7 @@ async function chargerHistorique() {
     $('historique').querySelectorAll('button').forEach(b => b.onclick = () => {
       const h = historique[b.dataset.i];
       categorie = h.categorie; $('titre').value = h.titre; $('message').value = h.message;
-      afficherCategories(); afficherModeles(); majApercu(); window.scrollTo({ top: 0, behavior: 'smooth' });
+      afficherCategories(); afficherModeles(); majApercu(); planifierBrouillon(); window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   } catch (e) { $('historique').textContent = e.message; }
 }
@@ -282,14 +318,14 @@ async function envoyer() {
   $('envoyer').disabled = true;
   $('resultat').innerHTML = '<div class="journal" id="journal">Envoi en cours…</div>';
   try {
-    const { id } = await api('/api/envoyer', { method: 'POST', body: JSON.stringify({
+    const { id } = await api('api/envoyer', { method: 'POST', body: JSON.stringify({
       categorie, titre: $('titre').value.trim(), message: $('message').value.trim(),
-      cible: cible(), token: $('appareil').value, simulation,
+      cible: cible(), token: $('appareil').value, simulation, variante: VARIANTE,
     }) });
     let etat;
     do {
       await new Promise(r => setTimeout(r, 1000));
-      etat = await api(`/api/envoi/${id}`);
+      etat = await api(`api/envoi/${id}`);
       $('journal').innerHTML = etat.lignes.map(l => `<div class="${l.type}">${echapper(l.texte)}</div>`).join('') || 'Envoi en cours…';
       $('journal').scrollTop = $('journal').scrollHeight;
     } while (!etat.termine);
@@ -303,29 +339,30 @@ async function envoyer() {
   } catch (e) {
     $('resultat').innerHTML = `<div class="bandeau erreur">${echapper(e.message)}</div>`;
   }
+  if (!simulation) etatBrouillon(null);   // envoyé pour de bon : le serveur a effacé le brouillon
   majApercu(); chargerHistorique(); chargerAppareils();
 }
 
 $('nettoyerInactifs').onclick = async e => {
   e.preventDefault();
   try {
-    const { nombre, jours } = await api('/api/inactifs?jours=60');
+    const { nombre, jours } = await api('api/inactifs?jours=60');
     if (nombre === 0) { alert('Aucun appareil inactif depuis plus de 60 jours.'); return; }
     const ok = await confirmer('Retirer les appareils inactifs ?',
       `<p>${nombre} appareil(s) n'ont pas ouvert l'app depuis plus de ${jours} jours. Ils seront supprimés de la liste (s'ils rouvrent l'app un jour, ils se réenregistreront tout seuls).</p>`, 'Supprimer');
     if (!ok) return;
-    const r = await api('/api/nettoyer', { method: 'POST', body: JSON.stringify({ jours: 60 }) });
+    const r = await api('api/nettoyer', { method: 'POST', body: JSON.stringify({ jours: 60 }) });
     await chargerAppareils();
     $('noteNettoyage').textContent = `${r.supprimes} appareil(s) inactif(s) retiré(s).`;
   } catch (err) { alert(err.message); }
 };
 if (ERREUR_FIREBASE) $('bandeauFirebase').innerHTML = `<div class="bandeau erreur">${echapper(ERREUR_FIREBASE)}</div>`;
 document.querySelectorAll('input[name=cible]').forEach(r => r.onchange = majCible);
-['titre', 'message'].forEach(id => $(id).oninput = majApercu);
+['titre', 'message'].forEach(id => $(id).oninput = () => { majApercu(); planifierBrouillon(); });
 $('appareil').onchange = majApercu;
 $('envoyer').onclick = envoyer;
 afficherCategories(); afficherModeles(); majCible(); majApercu();
-chargerAppareils(); chargerHistorique();
+chargerAppareils(); chargerHistorique(); restaurerBrouillon();
 </script>
 </body>
 </html>

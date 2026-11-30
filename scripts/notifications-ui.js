@@ -20,12 +20,14 @@ const crypto = require('crypto');
 const { exec } = require('child_process');
 const admin = require('firebase-admin');
 const { choisirDoublons } = require('./doublons');
+const { varianteDe, filtreValide, correspond } = require('./variantes');
 
 const PORT = Number(process.env.PORT) || 4747;
 const SECRET = crypto.randomBytes(16).toString('hex');
 const SERVICE_ACCOUNT_PATH = process.env.FIREBASE_SERVICE_ACCOUNT_PATH
   || path.join(__dirname, '..', 'firebase-service-account.json');
 const HISTORIQUE_PATH = path.join(__dirname, 'historique-notifications.json');
+const BROUILLON_PATH = path.join(__dirname, 'brouillon-notification.json');
 const HTML_PATH = path.join(__dirname, 'notifications-ui.html');
 
 // `id` = channelId côté Android (voir app/notifications.ts).
@@ -39,7 +41,7 @@ let db = null;
 let erreurFirebase = null;
 try {
   const serviceAccount = require(SERVICE_ACCOUNT_PATH);
-  admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
+  if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
   db = admin.firestore();
 } catch (e) {
   erreurFirebase = `Impossible de charger le compte de service Firebase (${SERVICE_ACCOUNT_PATH}).`;
@@ -54,6 +56,29 @@ function ajouterHistorique(entree) {
   const h = lireHistorique();
   h.unshift(entree);
   fs.writeFileSync(HISTORIQUE_PATH, JSON.stringify(h.slice(0, 100), null, 2), 'utf8');
+}
+
+// ── Brouillon ─────────────────────────────────────────────────────────────────
+// Le texte en cours d'écriture (catégorie, titre, message) est gardé dans un fichier sur cet ordinateur : il survit à la
+// fermeture de la page ou de l'outil. Un seul brouillon ; effacé après un vrai envoi.
+
+function lireBrouillon() {
+  try {
+    const b = JSON.parse(fs.readFileSync(BROUILLON_PATH, 'utf8'));
+    return b && typeof b === 'object' ? b : null;
+  } catch { return null; }
+}
+function ecrireBrouillon(b) {
+  const categorie = CATEGORIES[b.categorie] ? b.categorie : 'default';
+  const titre = String(b.titre || '').slice(0, 80);
+  const message = String(b.message || '').slice(0, 300);
+  if (!titre.trim() && !message.trim()) { effacerBrouillon(); return null; }
+  const brouillon = { categorie, titre, message, enregistreLe: new Date().toISOString() };
+  fs.writeFileSync(BROUILLON_PATH, JSON.stringify(brouillon, null, 2), 'utf8');
+  return brouillon;
+}
+function effacerBrouillon() {
+  try { fs.unlinkSync(BROUILLON_PATH); } catch { /* déjà absent */ }
 }
 
 // ── Appareils (Firestore) ─────────────────────────────────────────────────────
@@ -86,6 +111,8 @@ async function listerAppareils({ nettoyer = false } = {}) {
     version: x.appVersion || '?',
     maj: x.updatedAt?.toDate?.()?.toISOString() || null,
     identifie: !!x.deviceKey,
+    categories: (x.canaux || 0) >= 2,
+    variante: varianteDe(x),
   }));
   appareils.sort((a, b) => (b.maj || '').localeCompare(a.maj || ''));
   return { appareils, supprimes };
@@ -111,16 +138,18 @@ function decouper(arr, taille) {
 const attendre = ms => new Promise(r => setTimeout(r, ms));
 const court = t => `${t.slice(0, 22)}…${t.slice(-6)}`;
 
-async function lancerEnvoi(job, { categorie, titre, message, cible, token, simulation }) {
+async function lancerEnvoi(job, { categorie, titre, message, cible, token, simulation, filtre = 'stable' }) {
   const log = (texte, type = 'info') => job.lignes.push({ texte, type });
   try {
-    const { appareils } = await listerAppareils({ nettoyer: true });
+    const { appareils: tous } = await listerAppareils({ nettoyer: true });
+    const appareils = tous.filter(a => correspond(a.variante, filtre));
     const il_y_a_30_jours = Date.now() - 30 * 24 * 3600 * 1000;
     const destinataires = cible === 'un' ? appareils.filter(a => a.token === token)
       : cible === 'recents' ? appareils.filter(a => a.maj && new Date(a.maj).getTime() >= il_y_a_30_jours)
       : appareils;
     if (destinataires.length === 0) { log('Aucun appareil destinataire.', 'erreur'); job.termine = true; return; }
     const tokens = destinataires.map(a => a.token);
+    const avecCategories = new Set(destinataires.filter(a => a.categories).map(a => a.token));
 
     if (simulation) {
       log(`SIMULATION : rien n'est envoyé. Cette notification partirait vers ${tokens.length} appareil(s) dans la catégorie « ${CATEGORIES[categorie].nom} ».`, 'ok');
@@ -137,7 +166,8 @@ async function lancerEnvoi(job, { categorie, titre, message, cible, token, simul
     for (const lot of decouper(tokens, 100)) {
       const messages = lot.map(to => ({
         to, title: titre, body: message, sound: 'default',
-        channelId: CATEGORIES[categorie].id, priority: 'high',
+        // « Info Trafic » : les apps à trois catégories n'ont plus l'ancienne, on vise « Perturbation ».
+        channelId: categorie === 'trafic' && avecCategories.has(to) ? 'trafic_perturbation' : CATEGORIES[categorie].id, priority: 'high',
         data: { categorie },
       }));
       const res = await fetch('https://exp.host/--/api/v2/push/send', {
@@ -189,6 +219,7 @@ async function lancerEnvoi(job, { categorie, titre, message, cible, token, simul
     }
 
     job.resume = { envoyes: tokens.length, livres, echecs, simulation: false, destinataires: tokens.length };
+    effacerBrouillon();   // envoyé pour de bon : le brouillon n'a plus lieu d'être
     ajouterHistorique({
       date: new Date().toISOString(), categorie, titre, message,
       cible: cible === 'un' ? 'un appareil' : cible === 'recents' ? 'actifs (30 j)' : 'tous', destinataires: tokens.length, livres, echecs,
@@ -216,7 +247,7 @@ function lireCorps(req) {
   });
 }
 
-const serveur = http.createServer(async (req, res) => {
+const gerer = async (req, res) => {
   // Protection contre le "DNS rebinding" : on n'accepte que localhost.
   const hote = (req.headers.host || '').split(':')[0];
   if (hote !== 'localhost' && hote !== '127.0.0.1') { res.writeHead(403); return res.end('Interdit'); }
@@ -236,7 +267,9 @@ const serveur = http.createServer(async (req, res) => {
     if (req.headers['x-secret'] !== SECRET) return envoyerJson(res, 403, { erreur: 'Code secret invalide (recharge la page).' });
     try {
       if (req.method === 'GET' && url.pathname === '/api/appareils') {
-        return envoyerJson(res, 200, await listerAppareils({ nettoyer: true }));
+        const rep = await listerAppareils({ nettoyer: true });
+        const filtre = filtreValide(url.searchParams.get('variante'));
+        return envoyerJson(res, 200, { ...rep, appareils: rep.appareils.filter(a => correspond(a.variante, filtre)), filtre });
       }
       if (req.method === 'GET' && url.pathname === '/api/inactifs') {
         const jours = Math.max(7, Number(url.searchParams.get('jours')) || 60);
@@ -248,6 +281,11 @@ const serveur = http.createServer(async (req, res) => {
         const aSupprimer = await appareilsInactifs(jours);
         await Promise.all(aSupprimer.map(d => d.ref.delete()));
         return envoyerJson(res, 200, { supprimes: aSupprimer.length });
+      }
+      if (url.pathname === '/api/brouillon') {
+        if (req.method === 'GET') return envoyerJson(res, 200, { brouillon: lireBrouillon() });
+        if (req.method === 'PUT') return envoyerJson(res, 200, { brouillon: ecrireBrouillon(await lireCorps(req)) });
+        if (req.method === 'DELETE') { effacerBrouillon(); return envoyerJson(res, 200, { brouillon: null }); }
       }
       if (req.method === 'GET' && url.pathname === '/api/historique') {
         return envoyerJson(res, 200, { historique: lireHistorique() });
@@ -267,7 +305,7 @@ const serveur = http.createServer(async (req, res) => {
         const id = crypto.randomBytes(6).toString('hex');
         const job = { id, lignes: [], termine: false, resume: null };
         jobs.set(id, job);
-        lancerEnvoi(job, { categorie: b.categorie, titre, message, cible: b.cible, token: b.token, simulation: !!b.simulation });
+        lancerEnvoi(job, { categorie: b.categorie, titre, message, cible: b.cible, token: b.token, simulation: !!b.simulation, filtre: filtreValide(b.variante) });
         return envoyerJson(res, 200, { id });
       }
       return envoyerJson(res, 404, { erreur: 'Introuvable.' });
@@ -277,15 +315,20 @@ const serveur = http.createServer(async (req, res) => {
   }
 
   res.writeHead(404); res.end('Introuvable');
-});
+};
 
-serveur.listen(PORT, '127.0.0.1', () => {
-  const adresse = `http://localhost:${PORT}`;
-  console.log(`Outil d'envoi de notifications : ${adresse}`);
-  console.log('(Ctrl+C pour arrêter)');
-  if (erreurFirebase) console.warn(erreurFirebase);
-  if (process.argv.includes('--ouvrir')) {
-    const cmd = process.platform === 'win32' ? `start "" "${adresse}"` : process.platform === 'darwin' ? `open "${adresse}"` : `xdg-open "${adresse}"`;
-    exec(cmd);
-  }
-});
+// Utilisable seul (ce fichier lancé directement) ou monté dans l'outil de gestion `gestion-ui.js`.
+module.exports = { gerer };
+
+if (require.main === module) {
+  http.createServer(gerer).listen(PORT, '127.0.0.1', () => {
+    const adresse = `http://localhost:${PORT}`;
+    console.log(`Outil d'envoi de notifications : ${adresse}`);
+    console.log('(Ctrl+C pour arrêter)');
+    if (erreurFirebase) console.warn(erreurFirebase);
+    if (process.argv.includes('--ouvrir')) {
+      const cmd = process.platform === 'win32' ? `start "" "${adresse}"` : process.platform === 'darwin' ? `open "${adresse}"` : `xdg-open "${adresse}"`;
+      exec(cmd);
+    }
+  });
+}

@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
 import { useColors } from './theme';
 
 // En-tête standard de tous les volets latéraux (Favoris, Scanner, et les
@@ -21,9 +21,41 @@ type PanelHeaderProps = {
   // l'onglet Accueil (Favoris à gauche, Trafic à droite) aient leurs
   // titres "tournés" l'un vers l'autre plutôt que tous les deux à gauche.
   align?: 'left' | 'right';
+  // Identifie ce que l'en-tête montre (« liste », « ligne-42 »…). Quand elle change, l'icône, le titre, le sous-titre et
+  // l'action de droite se fondent en glissant vers le nouveau contenu ; sans elle, ils changent sans animation.
+  cle?: string;
+  // Petit élément (ex. le point d'état d'une ligne) posé à gauche du sous-titre.
+  subtitleIcon?: React.ReactNode;
 };
 
-export function PanelHeader({ icon, title, titleBadge, subtitle, right, align = 'left' }: PanelHeaderProps) {
+// Apparition douce du nouveau contenu quand `cle` change : il monte de 8 px en apparaissant. L'ancien contenu est
+// remplacé tout de suite (jamais deux textes superposés, même une fraction de seconde : les versions qui gardaient
+// l'ancien pour le faire s'effacer donnaient des textes qui se chevauchent). Pas d'animation au premier affichage, ni
+// quand le texte se met à jour avec la même clé.
+function Transition({ cle, children, style }: { cle: string; children: React.ReactNode; ancrage?: 'left' | 'right'; style?: any }) {
+  const v = useRef(new Animated.Value(1)).current;
+  // `cleAffichee` en retard sur `cle` = le premier rendu du nouveau contenu : il est dessiné transparent (valeur fixe,
+  // pas la valeur animée, dont la remise à zéro n'est prise en compte par le système qu'une image plus tard : on
+  // voyait le nouveau contenu, ou l'ancien, pendant une image avant le début du fondu).
+  const [cleAffichee, setCleAffichee] = useState(cle);
+  const enTransition = cleAffichee !== cle;
+  useLayoutEffect(() => {
+    if (cleAffichee === cle) return;
+    v.stopAnimation();
+    v.setValue(0);
+    setCleAffichee(cle);
+    Animated.timing(v, { toValue: 1, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [cle, cleAffichee, v]);
+  return (
+    <View style={style}>
+      <Animated.View style={{ opacity: enTransition ? 0 : v, transform: [{ translateY: enTransition ? 8 : v.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
+
+export function PanelHeader({ icon, title, titleBadge, subtitle, right, align = 'left', cle, subtitleIcon }: PanelHeaderProps) {
   const c = useColors();
   const isRight = align === 'right';
   return (
@@ -34,13 +66,22 @@ export function PanelHeader({ icon, title, titleBadge, subtitle, right, align = 
             "regarde" — plutôt que de rester avant le texte et se retrouver
             côté bord de l'écran. */}
         <View style={[styles.titleRow, isRight && { flexDirection: 'row-reverse' }]}>
-          {icon}
-          <Text style={[styles.title, { color: c.text }, icon ? (isRight ? styles.titleWithIconRight : styles.titleWithIcon) : null]}>{title}</Text>
+          {icon ? <Transition cle={cle ?? 'i'} ancrage={isRight ? 'right' : 'left'}>{icon}</Transition> : null}
+          <Transition cle={cle ?? title} ancrage={isRight ? 'right' : 'left'} style={{ flexShrink: 1 }}>
+            <Text style={[styles.title, { color: c.text }, icon ? (isRight ? styles.titleWithIconRight : styles.titleWithIcon) : null]}>{title}</Text>
+          </Transition>
           {titleBadge ? <View style={styles.titleBadgeWrap}>{titleBadge}</View> : null}
         </View>
-        {subtitle ? <Text style={[styles.subtitle, { color: c.textSub }, isRight && { textAlign: 'right' }]}>{subtitle}</Text> : null}
+        {subtitle ? (
+          <Transition cle={cle ?? subtitle} ancrage={isRight ? 'right' : 'left'}>
+            <View style={styles.subtitleRow}>
+              {subtitleIcon ? <View style={styles.subtitleIcon}>{subtitleIcon}</View> : null}
+              <Text style={[styles.subtitle, { color: c.textSub, marginTop: 0 }, isRight && { textAlign: 'right' }]}>{subtitle}</Text>
+            </View>
+          </Transition>
+        ) : null}
       </View>
-      {right}
+      {right ? <Transition cle={cle ?? 'd'} ancrage="right">{right}</Transition> : null}
     </View>
   );
 }
@@ -60,6 +101,18 @@ export function PanelPillAction({ label, onPress, actif }: { label: string; onPr
   );
 }
 
+// Bouton d'action d'en-tête en forme de pastille ronde avec une icône (ex: la cloche des alertes du volet
+// Trafic) : même hauteur que la ligne du titre. Sans `onPress`, la pastille s'affiche sans réagir au toucher.
+export function PanelIconAction({ icon, onPress, label, cibleRef }: { icon: React.ReactNode; onPress?: () => void; label: string; cibleRef?: (n: unknown) => void }) {
+  const c = useColors();
+  const style = [styles.pillIcon, { backgroundColor: c.pillCenter }];
+  return onPress ? (
+    <TouchableOpacity ref={cibleRef} onPress={onPress} activeOpacity={0.7} style={style} accessibilityRole="button" accessibilityLabel={label}>{icon}</TouchableOpacity>
+  ) : (
+    <View style={style} accessibilityLabel={label}>{icon}</View>
+  );
+}
+
 // Dimensions communes à tous les volets (ne pas les redéfinir dans un écran).
 export const PANEL_TITLE_SIZE = 24;
 export const PANEL_TITLE_LINE = 32;
@@ -71,6 +124,9 @@ const styles = StyleSheet.create({
   titleWithIcon: { marginLeft: 8 },
   titleWithIconRight: { marginRight: 8 },
   titleBadgeWrap: { marginLeft: 8 },
+  subtitleRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
+  subtitleIcon: { marginRight: 6, justifyContent: 'center' },
   subtitle: { fontSize: 13, fontFamily: 'GrandParis-Light', marginTop: 2 },
+  pillIcon: { width: PANEL_TITLE_LINE, height: PANEL_TITLE_LINE, borderRadius: PANEL_TITLE_LINE / 2, alignItems: 'center', justifyContent: 'center' },
   pill: { height: PANEL_TITLE_LINE, paddingHorizontal: 14, borderRadius: PANEL_TITLE_LINE / 2, alignItems: 'center', justifyContent: 'center' },
 });
