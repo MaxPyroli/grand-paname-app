@@ -1,0 +1,14 @@
+NOTES DE VERSION POUR LA PLAY CONSOLE (limite : 500 caractères par langue)
+Colle seulement le texte entre les deux lignes.
+----------------------------------------------------------------
+<fr-FR>
+3.4.1 : paramètres et alertes
+• Paramètres repensés et tutoriel revu
+• Nouvelle page Notifications : choisis tes alertes, réparties en 3 catégories Android
+• Nouveau style des notifications et fenêtres
+• Info trafic plus rapide, bus suivis toujours visibles
+• Recherche de bus plus fluide, carte moins éblouissante en mode sombre
+• Corrections : flou en paysage, lignes qui clignotaient, alertes en double
+</fr-FR>
+----------------------------------------------------------------
+Texte complet de la version : app/changelogs.ts (affiché dans l'app, Paramètres).
