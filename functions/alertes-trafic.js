@@ -46,12 +46,26 @@ function dateNavitia(s) {
 }
 
 // ── Détection ──────────────────────────────────────────────────────────────────────────────────────────────────
+// IDFM rattache l'annonce d'un bus à toutes les lignes qui partagent l'arrêt concerné : les abonnés du 67 recevaient les
+// déviations du 87. Quand le titre nomme son bus (« Bus 87 : … ») et que ce bus est bien parmi les lignes touchées, les
+// AUTRES bus rattachés seulement par un arrêt sont retirés. Décision de l'utilisateur (01/12/2026).
+const TITRE_DE_BUS = /^\s*bus\s+([a-z0-9]+(?:\s*(?:,|\/|\bet\b|\band\b)\s*(?:bus\s+)?[a-z0-9]+)*)\s*:/i;
+function retirerAutresBus(alerte, titre, parArretSeulement) {
+  const m = TITRE_DE_BUS.exec(titre || '');
+  if (!m) return;
+  const nommes = new Set(m[1].toUpperCase().split(/\s*(?:,|\/|\bET\b|\bAND\b)\s*/).map(x => x.replace(/^BUS\s+/, '')));
+  const estNomme = l => l.mode === 'Bus' && nommes.has(String(l.code || '').toUpperCase());
+  if (![...alerte.lignes.values()].some(estNomme)) return;
+  for (const [id, l] of alerte.lignes) if (l.mode === 'Bus' && !estNomme(l) && parArretSeulement.has(id)) alerte.lignes.delete(id);
+}
+
 // Perturbations à signaler en ce moment : Map idPerturbation → { id, gravite, lignes: Map idLigne → ligne }.
 // Une perturbation posée sur un ARRÊT (arrêt non desservi, train arrêté en station) compte, mais pour la ligne elle
 // n'est « qu'une perturbation » même si sa gravité est bloquante ; posée sur la ligne entière, elle garde sa gravité.
 function alertesActuelles(bulk, maintenant = Date.now(), avecInfos = false) {
   const parId = new Map((bulk.disruptions || []).map(p => [p.id, p]));
   const alertes = new Map();
+  const surLigne = new Set();   // « idPerturbation|idLigne » rattachés à la ligne elle-même, pas seulement à un arrêt
   for (const l of bulk.lines || []) {
     for (const o of l.impactedObjects || []) {
       const surLaLigne = o.type === 'line';
@@ -71,8 +85,12 @@ function alertesActuelles(bulk, maintenant = Date.now(), avecInfos = false) {
           niveau: !perturbation ? 'info' : (connue && connue.niveau === 'interrompu') || (surLaLigne && p.severity === 'BLOQUANTE') ? 'interrompu' : 'perturbe',
         });
         alertes.set(id, a);
+        if (surLaLigne) surLigne.add(`${id}|${l.id}`);
       }
     }
+  }
+  for (const a of alertes.values()) {
+    retirerAutresBus(a, (parId.get(a.id) || {}).title, new Set([...a.lignes.keys()].filter(idLigne => !surLigne.has(`${a.id}|${idLigne}`))));
   }
   return alertes;
 }
@@ -97,7 +115,34 @@ function libelleLigne(l) {
 // d'incident (ou pas de numéro) donne toujours sa propre notification.
 const RANG_ETAT = { reprise: 0, mineur: 0.5, info: 1, perturbe: 1, tres: 2, interrompu: 3 };
 const ATTENTE_TEXTE_MS = 4 * 60_000;          // une annonce sans texte attend le sien (sauf ligne interrompue)
+const LIEN_MOTIF_MS = 90 * 60_000;            // au-delà, un même motif sous un autre numéro est un nouvel incident
 const OUBLI_INCIDENT_MS = 3 * 3_600_000;      // incident sans annonce en cours depuis ce délai : oublié
+
+// IDFM change parfois de numéro d'incident en cours de route (décisions de l'utilisateur, 01/12/2026) :
+//   - un texte IDENTIQUE sur la même ligne n'est pas renvoyé, même si seules les heures de reprise ou de fin changent ;
+//   - un MOTIF précis identique (« affaires oubliées à Bry-sur-Marne ») relie les deux numéros : c'est le même incident,
+//     la nouvelle notification remplace l'ancienne.
+const sansAccents = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Le texte sans ses estimations d'heure. Les autres heures restent (ex. trains supprimés).
+function empreinteAnnonce(fr) {
+  return sansAccents(`${(fr && fr.titre) || ''}\n${(fr && fr.detail) || ''}`)
+    .replace(/quand\s*:[^.\n]*/g, '')
+    .replace(/(?:reprise(?: du trafic)?(?: estimee| prevue)?|fin(?: de l'incident)?(?: estimee| prevue)|jusqu['’ ]\s*a)\s*(?:a|vers)?\s*:?\s*\d{1,2}\s*h\s*\d{0,2}/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+const MOTS_VIDES = new Set(['a', 'au', 'aux', 'de', 'des', 'du', 'd', 'l', 'la', 'le', 'les', 'en', 'sur', 'sous', 'dans', 'un', 'une', 'et', 'gare', 'station', 'bord', 'train', 'trains', 'entre', 'vers', 'incident', 'termine', 'fin']);
+const MOTS_MOTIF_MIN = 3;
+// Mots utiles du « Motif : … » ; liste vide s'il est absent ou trop vague (« manifestation ») pour relier deux annonces.
+function motifAnnonce(fr) {
+  const m = /(?:motif|raison)\s*:\s*([^\n]+)/.exec(sansAccents(`${(fr && fr.titre) || ''}\n${(fr && fr.detail) || ''}`));
+  if (!m) return [];
+  const phrase = m[1].split(/\.(?:\s|$)/)[0].replace(/\((?:incident termine|fin d['’ ]\s*incident)\)/g, '');
+  const mots = [...new Set(phrase.split(/[^\p{L}\p{N}]+/u).filter(x => x && !MOTS_VIDES.has(x)))].sort();
+  return mots.length >= MOTS_MOTIF_MIN ? mots : [];
+}
+const memeMotif = (x, y) => !!x && !!y && x.length >= MOTS_MOTIF_MIN && x.length === y.length && x.every((mot, i) => mot === y[i]);
 
 // « reprise », « interrompu », « tres » (perturbé) ou « perturbe » ; d'après le titre et l'étiquette, pas le détail
 // (il contient des « reprise estimée à 10h » qui ne sont pas des reprises).
@@ -132,6 +177,32 @@ function voulue(niveau, ligne, fr, categories = true) {
   return niveau !== 'interruptions' || categorie === 'interruption';
 }
 
+// Sous quel incident ranger une annonce : son numéro ; sinon un incident de la même ligne qui a déjà absorbé ce numéro,
+// ou qui porte le même motif précis et a été vu récemment.
+function cleIncident({ prefixe, incident, motif, idAnnonce, suite, groupes, maintenant }) {
+  if (!incident) return `${prefixe}?${idAnnonce}`;
+  const directe = `${prefixe}${incident}`;
+  if (suite[directe] || groupes.has(directe)) return directe;
+  const estInfo = prefixe.endsWith('info:');
+  const memeLigne = cle => cle.startsWith(prefixe) && (estInfo || !cle.slice(prefixe.length).startsWith('info:')) && !cle.slice(prefixe.length).startsWith('?');
+  const connus = [...new Set([...groupes.keys(), ...Object.keys(suite)])].filter(memeLigne);
+  const absorbe = connus.find(cle => (suite[cle]?.numeros || []).includes(incident) || groupes.get(cle)?.numeros.has(incident));
+  if (absorbe) return absorbe;
+  const parMotif = connus.find(cle => memeMotif(motif, groupes.get(cle)?.motif)
+    || (suite[cle] && maintenant - suite[cle].vu <= LIEN_MOTIF_MS && memeMotif(motif, suite[cle].motif)));
+  return parMotif || directe;
+}
+
+// Un autre incident de la même ligne a-t-il déjà annoncé ce texte, dans un état au moins aussi grave ? Seulement pour un
+// texte assez détaillé : deux « Trafic perturbé » tout courts peuvent être deux incidents différents.
+const EMPREINTE_MIN = 80;
+function memeTexteDejaSuivi(suite, cle, candidat) {
+  if (candidat.empreinte.length < EMPREINTE_MIN) return false;
+  const ligne = `${candidat.l.id}|`;
+  return Object.entries(suite).some(([autre, m]) => autre !== cle && autre.startsWith(ligne)
+    && m.empreinte === candidat.empreinte && RANG_ETAT[m.etat] >= RANG_ETAT[candidat.etat]);
+}
+
 // Parmi les annonces nouvelles ou aggravées, ce qui mérite vraiment une notification.
 // `memoire` : { « ligne|incident » : { etat, annonces: [ids], vu: ms } } ; `attente` : { idAnnonce : ms du premier passage }.
 // Rend les annonces à envoyer (limitées aux lignes concernées), les nouvelles mémoire et attente, les annonces retenues
@@ -155,42 +226,53 @@ function trierNouvelles({ nouvelles, alertes, francais = new Map(), suivies, mem
     for (const l of concernees) {
       const incident = (fr && fr.disruptionId) || '';
       // Les informations d'un incident se suivent à part de ses perturbations.
-      const cle = `${l.id}|${l.niveau === 'info' ? 'info:' : ''}${incident || '?' + a.id}`;
-      if (!groupes.has(cle)) groupes.set(cle, { incident, candidats: [] });
+      const prefixe = `${l.id}|${l.niveau === 'info' ? 'info:' : ''}`;
+      const motif = motifAnnonce(fr);
+      const cle = cleIncident({ prefixe, incident, motif, idAnnonce: a.id, suite, groupes, maintenant });
+      if (!groupes.has(cle)) groupes.set(cle, { incident, racine: incident ? cle.slice(prefixe.length) : '', numeros: new Set(), candidats: [] });
+      const groupe = groupes.get(cle);
+      if (incident) groupe.numeros.add(incident);
+      if (motif.length && !groupe.motif) groupe.motif = motif;
       const contenu = `${(fr && fr.titre) || ''} ${(fr && fr.detail) || ''}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 300);
-      groupes.get(cle).candidats.push({ a, l, etat: etatAnnonce(l.niveau, fr), texte: !!(fr && fr.titre), contenu });
+      groupe.candidats.push({ a, l, incident, motif, etat: etatAnnonce(l.niveau, fr), texte: !!(fr && fr.titre), contenu, empreinte: empreinteAnnonce(fr) });
     }
   }
 
   const choisies = new Map();  // idAnnonce → annonce limitée aux lignes à notifier
   let ecartees = 0;
-  for (const [cle, { incident, candidats }] of groupes) {
+  for (const [cle, { incident, racine, numeros, motif, candidats }] of groupes) {
     // Plusieurs annonces du même incident en même temps : la plus grave, avec du texte de préférence.
     candidats.sort((x, y) => RANG_ETAT[y.etat] - RANG_ETAT[x.etat] || y.texte - x.texte);
     const meilleur = candidats[0];
     ecartees += candidats.length - 1;
     const avant = incident ? suite[cle] : undefined;
+    const tousNumeros = new Set([...numeros, ...((avant && avant.numeros) || []), ...(racine ? [racine] : [])]);
     let etat = meilleur.etat;
     let garde = false;
     if (avant && etat !== 'reprise' && RANG_ETAT[etat] < RANG_ETAT[avant.etat]) {
       // Une annonce plus légère ne vaut « amélioration » que si plus aucune annonce en cours ne porte l'état précédent.
       const encore = [...alertes.values()].some(a => {
         const fr = francais.get(a.id); const l = a.lignes.get(meilleur.l.id);
-        return l && fr && fr.disruptionId === incident && RANG_ETAT[etatAnnonce(l.niveau, fr)] >= RANG_ETAT[avant.etat];
+        return l && fr && tousNumeros.has(fr.disruptionId) && RANG_ETAT[etatAnnonce(l.niveau, fr)] >= RANG_ETAT[avant.etat];
       });
       if (encore) { etat = avant.etat; garde = true; }
     }
     if (incident) {
       const annonces = [...new Set([...(avant ? avant.annonces : []), ...candidats.map(c => c.a.id)])].slice(-20);
-      const texte = !garde && meilleur.texte ? meilleur.contenu : avant && avant.texte;
-      suite[cle] = { etat, annonces, vu: maintenant, ...(texte ? { texte } : {}) };
+      const aJour = !garde && meilleur.texte;
+      const texte = aJour ? meilleur.contenu : avant && avant.texte;
+      const empreinte = aJour ? meilleur.empreinte : avant && avant.empreinte;
+      const motifSuivi = (aJour && meilleur.motif.length ? meilleur.motif : null) || (avant && avant.motif) || motif;
+      suite[cle] = { etat, annonces, vu: maintenant, numeros: [...tousNumeros].slice(-20), ...(texte ? { texte } : {}), ...(empreinte ? { empreinte } : {}), ...(motifSuivi ? { motif: motifSuivi } : {}) };
     }
     let { a, l } = meilleur;
     if (avant && avant.etat === etat) {
       // Même état : nouvelle précision seulement si le texte a changé (jamais une annonce plus légère qui cohabite).
-      if (garde || !meilleur.texte || meilleur.contenu === avant.texte) { ecartees++; continue; }
+      if (garde || !meilleur.texte || meilleur.contenu === avant.texte || (avant.empreinte && meilleur.empreinte === avant.empreinte)) { ecartees++; continue; }
       l = { ...l, maj: true };
-    }
+    } else if (!avant && meilleur.texte && memeTexteDejaSuivi(suite, cle, meilleur)) { ecartees++; continue; }
+    // Incident connu sous un autre numéro : la notification garde l'étiquette d'origine et remplace la précédente.
+    if (racine && racine !== meilleur.incident) l = { ...l, fil: racine };
     if (!choisies.has(a.id)) choisies.set(a.id, { ...a, lignes: new Map() });
     choisies.get(a.id).lignes.set(l.id, l);
   }
@@ -210,6 +292,25 @@ function corpsNotification(fr) {
   const texte = fr.detail ? `${fr.titre}\n${fr.detail}` : fr.titre;
   return texte.length <= LONGUEUR_MAX_CORPS ? texte : texte.slice(0, LONGUEUR_MAX_CORPS - 1).trimEnd() + '…';
 }
+// L'étiquette d'IDFM dit parfois « Trafic fortement perturbé » pour une annonce de trafic interrompu ou seulement
+// perturbé. Quand elle est de ce genre général et que le texte dit l'état (titre, puis première phrase), le texte gagne.
+const ETIQUETTE_GENERALE = /^(trafic (tres |fortement )?perturbe)?$/;
+// Un trafic annoncé INTERROMPU l'emporte sur n'importe quelle étiquette (« Arrêt(s) non desservi(s) » sur le RER A, le
+// 01/12), sauf si elle parle déjà d'interruption ou de reprise.
+function etatDuTitre(ligne, fr) {
+  const etiquette = ((fr && fr.etiquette) || '').trim().toLowerCase();
+  const defaut = etiquette || (ligne.niveau === 'interrompu' ? 'trafic interrompu' : ligne.niveau === 'info' ? 'information' : 'trafic perturbé');
+  if (ligne.niveau === 'info') return defaut;
+  const phrases = [(fr && fr.titre) || '', ((fr && fr.detail) || '').split(/\.(?:\s|$)|\n/)[0]].map(sansAccents);
+  if (!/interrompu|reprise|reprend/.test(sansAccents(etiquette)) && phrases.some(t => /trafic (est |reste )?interrompu/.test(t))) return 'trafic interrompu';
+  if (!ETIQUETTE_GENERALE.test(sansAccents(etiquette))) return defaut;
+  for (const t of phrases) {
+    if (/trafic (est |reste |sera )?(tres|fortement) perturbe/.test(t)) return 'trafic très perturbé';
+    if (/trafic (est |reste |sera )?perturbe/.test(t)) return 'trafic perturbé';
+  }
+  return defaut;
+}
+
 function composerMessages(nouvelles, suivies, francais = new Map(), niveau = 'standard', categories = true) {
   const liste = [];   // { ligne, alerte }
   for (const a of nouvelles) {
@@ -221,12 +322,13 @@ function composerMessages(nouvelles, suivies, francais = new Map(), niveau = 'st
   liste.sort((x, y) => POIDS[categorieDe(y)] - POIDS[categorieDe(x)]);
   const un = ({ ligne, alerte }) => {
     const fr = francais.get(alerte.id);
-    const etat = (fr && fr.etiquette) ? fr.etiquette.toLowerCase() : ligne.niveau === 'interrompu' ? 'trafic interrompu' : ligne.niveau === 'info' ? 'information' : 'trafic perturbé';
+    const etat = etatDuTitre(ligne, fr);
     const data = { type: 'trafic', ligneId: ligne.id, categorie: categorieAlerte(ligne, fr) };
     // L'annonce voyage avec la notification : l'app la garde en mémoire et peut l'afficher « terminée » si elle l'est au toucher.
     if (fr && fr.titre) data.perturbation = { id: alerte.id, titre: fr.titre, detail: (fr.detail || '').slice(0, 300), niveau: ligne.niveau };
     const corps = corpsNotification(fr);
-    const remplace = fr && fr.disruptionId ? { tag: `trafic-${ligne.id}-${fr.disruptionId}` } : {};
+    const fil = ligne.fil || (fr && fr.disruptionId);
+    const remplace = fil ? { tag: `trafic-${ligne.id}-${fil}` } : {};
     return { title: `${libelleLigne(ligne)} : ${etat}`, ...(corps ? { body: corps } : {}), ...remplace, data };
   };
   if (liste.length <= MAX_PAR_PASSAGE) return liste.map(un);
@@ -304,7 +406,7 @@ function entreesJournal(nouvelles, abonnes, francais, dejaSignalees) {
         ligneId: l.id, ligne: libelleLigne(l), perturbationId: a.id, gravite: a.gravite, niveau: l.niveau,
         motifEnvoi: l.maj ? 'precision' : dejaSignalees[a.id] === undefined ? 'nouvelle' : 'aggravation',
         categorie: categorieAlerte(l, francais.get(a.id)),
-        disruptionId: fr.disruptionId || '', impactId: fr.impactId || '', majAnnonce: fr.majAnnonce || '', periodes: fr.periodes || [],
+        disruptionId: fr.disruptionId || '', rattacheA: l.fil || '', impactId: fr.impactId || '', majAnnonce: fr.majAnnonce || '', periodes: fr.periodes || [],
         etiquette: fr.etiquette || '', titre: fr.titre || '', detail: (fr.detail || '').slice(0, 1500), destinataires,
       });
     }
