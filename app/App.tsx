@@ -8,7 +8,6 @@ import {
 import { ThemeContext, ThemeProvider, useColors } from './theme';
 import type { ThemeColors, ThemePref } from './theme';
 import MapWebView, { MapWebViewRef } from './MapWebView';
-import { WebView } from 'react-native-webview';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,6 +21,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Directory, Paths } from 'expo-file-system';
 import transportData from './assets/transport-data.json';
 import { APP_VERSION, APP_CODENAME } from './constants';
+import { FormulaireSignalement } from './FormulaireSignalement';
 import { CHANGELOGS, ChangelogEntry } from './changelogs';
 import { WHATSNEW } from './whatsnew';
 import { searchGares, nearbyGares, coordGare, coordPoteau, isNetworkError, nearbyStopsWithCoords, regionWideRailStops, NearbyStop, linesForArea, LineChip, comparerLignesParMode, stopPointsForArea, stationExits, modesArret } from './api';
@@ -280,7 +280,8 @@ const TESTS_NOTIFS: { libelle: string; lancer: () => void }[] = (() => {
 const SOUS_PAGES = ['notifications', 'historique', 'avance'] as const;
 type SousPage = typeof SOUS_PAGES[number];
 type PageParametres = 'principal' | SousPage;
-function SettingsModal({ pageDemandee, retourRef, onAjouterLigne, cibleFlouRef, onCibleFlou, visible, onClose, showDebugOverlay, setShowDebugOverlay, flouActif, setFlouActif, scannerBeta, setScannerBeta, pushToken, onOpenGhostStop, onReplayWhatsNew, onTestUpdateModal, onReplayOnboarding, hasPendingUpdate, onOpenPendingUpdate, onClearMapCache, onReportBug }: { pageDemandee: PageParametres; retourRef: React.MutableRefObject<() => boolean>; onAjouterLigne: () => void; cibleFlouRef: React.RefObject<View | null>; onCibleFlou: (prete: boolean) => void; visible: boolean; onClose: () => void; showDebugOverlay: boolean; setShowDebugOverlay: (v: boolean) => void; flouActif: boolean; setFlouActif: (v: boolean) => void; scannerBeta: boolean; setScannerBeta: (v: boolean) => void; pushToken: string | null; onOpenGhostStop: () => void; onReplayWhatsNew: () => void; onTestUpdateModal: () => void; onReplayOnboarding: () => void; hasPendingUpdate: boolean; onOpenPendingUpdate: () => void; onClearMapCache: () => void; onReportBug: () => void }) {
+function SettingsModal({ demandeOuverture, pageDemandee, retourRef, onAjouterLigne, cibleFlouRef, onCibleFlou, visible, onClose, showDebugOverlay, setShowDebugOverlay, flouActif, setFlouActif, scannerBeta, setScannerBeta, pushToken, onOpenGhostStop, onReplayWhatsNew, onTestUpdateModal, onReplayOnboarding, hasPendingUpdate, onOpenPendingUpdate, onClearMapCache, onReportBug }: {
+  demandeOuverture: number; pageDemandee: PageParametres; retourRef: React.MutableRefObject<() => boolean>; onAjouterLigne: () => void; cibleFlouRef: React.RefObject<View | null>; onCibleFlou: (prete: boolean) => void; visible: boolean; onClose: () => void; showDebugOverlay: boolean; setShowDebugOverlay: (v: boolean) => void; flouActif: boolean; setFlouActif: (v: boolean) => void; scannerBeta: boolean; setScannerBeta: (v: boolean) => void; pushToken: string | null; onOpenGhostStop: () => void; onReplayWhatsNew: () => void; onTestUpdateModal: () => void; onReplayOnboarding: () => void; hasPendingUpdate: boolean; onOpenPendingUpdate: () => void; onClearMapCache: () => void; onReportBug: () => void }) {
   const c = useColors();
   const { pref, setPref, isDark, oled, setOled } = useContext(ThemeContext);
   const insets = useSafeAreaInsets();
@@ -291,7 +292,8 @@ function SettingsModal({ pageDemandee, retourRef, onAjouterLigne, cibleFlouRef, 
   // de la fenêtre hôte. Même mécanisme de montage/animation que les autres
   // modales "maison" (voir useModalCardAnim), en glissant depuis le bas.
   const { height: winH } = useWindowDimensions();
-  const { anim: slideAnim, mounted } = useModalCardAnim(visible, true);
+  const { anim: slideAnim, mounted, fermer } = useModalCardAnim(visible, true, demandeOuverture);
+  const fermerEnGlissant = () => fermer(onClose);
   useEffect(() => { onCibleFlou(visible && mounted); }, [visible, mounted]);
   // Pages des paramètres. La page principale reste en place et les sous-pages, opaques, glissent par-dessus. Elles sont
   // CONSTRUITES À L'AVANCE, hors de l'écran, juste après l'ouverture des paramètres : au toucher il n'y a plus qu'à les
@@ -342,7 +344,7 @@ function SettingsModal({ pageDemandee, retourRef, onAjouterLigne, cibleFlouRef, 
     const minuteurs = SOUS_PAGES.map((p, i) => setTimeout(() => setPrets(avant => (avant.includes(p) ? avant : [...avant, p])), 450 + i * 180));
     return () => minuteurs.forEach(clearTimeout);
   }, [visible, pageDemandee]);
-  retourRef.current = () => { if (!sousPage) return false; allerA('principal'); return true; };
+  retourRef.current = () => { if (sousPage) allerA('principal'); else fermerEnGlissant(); return true; };
   const resumeNotifs = useResumeNotifs();
   const [showLogs, setShowLogs] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>(() => logger.get());
@@ -517,7 +519,7 @@ function SettingsModal({ pageDemandee, retourRef, onAjouterLigne, cibleFlouRef, 
           style={{ flex: 1, transform: [{ translateX: recul.interpolate({ inputRange: [0, 1], outputRange: [0, -largeurPage * 0.28] }) }] }}
           pointerEvents={sousPage ? 'none' : 'auto'}
         >
-          <PageReglages icone="parametres" titre="Paramètres" action="Fermer" onAction={onClose}>
+          <PageReglages icone="parametres" titre="Paramètres" action="Fermer" onAction={fermerEnGlissant}>
             <Carte>
               <View style={styles.identite}>
                 {/* Appui de 5 s sur le logo : mode développeur. 7 touchers sur la version : le train. */}
@@ -858,80 +860,28 @@ function SettingsModal({ pageDemandee, retourRef, onAjouterLigne, cibleFlouRef, 
   );
 }
 
-// ─── SIGNALER UN BUG (formulaire Tally intégré) ─────────────────────────────
-// Le formulaire s'ouvre dans l'app (fenêtre plein écran) au lieu de renvoyer
-// vers le navigateur. La version de l'app et la plateforme sont passées en
-// paramètres d'URL : Tally les récupère si le formulaire contient des champs
-// cachés nommés "version" et "plateforme" (sinon ils sont simplement ignorés).
-const BUG_FORM_URL = 'https://tally.so/r/A7qJxe';
 const URL_CONFIDENTIALITE = 'https://maxpyroli.github.io/grand-paname-app/confidentialite.html';
 
-function BugReportModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+// ─── SIGNALEMENT (formulaire natif, voir FormulaireSignalement.tsx) ──────────
+function BugReportModal({ visible, demandeOuverture, onClose, retourRef }: { visible: boolean; demandeOuverture: number; onClose: () => void; retourRef: React.MutableRefObject<() => void> }) {
   const c = useColors();
-  const { isDark } = useContext(ThemeContext);
-  // Le formulaire (Tally) est une page web claire : en thème sombre on inverse ses
-  // couleurs (et on ré-inverse les images) plutôt que de laisser un écran blanc.
-  const cssSombre = "(function(){var s=document.createElement('style');s.textContent='html{background:#fefefe!important;filter:invert(1) hue-rotate(180deg)!important}img,video,picture,canvas{filter:invert(1) hue-rotate(180deg)!important}';(document.head||document.documentElement).appendChild(s);})();true;";
   const insets = useSafeAreaInsets();
-  const { anim, mounted } = useModalCardAnim(visible);
-  const [chargement, setChargement] = useState(true);
-  const [erreur, setErreur] = useState(false);
-  const [essai, setEssai] = useState(0);
-  useEffect(() => {
-    if (visible) { setChargement(true); setErreur(false); setEssai(n => n + 1); }
-  }, [visible]);
-  const url = `${BUG_FORM_URL}?version=${encodeURIComponent(APP_VERSION)}&plateforme=${Platform.OS}`;
+  const { height: hauteur } = useWindowDimensions();
+  // Glisse depuis le bas avec le même mouvement que les Paramètres. Seul le voile est en fondu : Android dessine mal
+  // les ombres des cartes en transparence.
+  const { anim, mounted, fermer } = useModalCardAnim(visible, true, demandeOuverture);
+  const fermerEnGlissant = () => { Keyboard.dismiss(); fermer(onClose); };
+  retourRef.current = fermerEnGlissant;
 
   if (!mounted) return null;
   return (
-    <ModalBackdrop mounted={mounted} anim={anim} onRequestClose={onClose} fullBleed>
-      <View style={{ flex: 1, marginTop: insets.top + 12, backgroundColor: c.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 12 }}>
-          <Text style={{ fontSize: 17, fontFamily: 'GrandParis-Bold', color: c.text }}>🐛 Signaler un bug</Text>
-          <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.btnBg, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: c.textSub }}>✕</Text>
-          </TouchableOpacity>
-        </View>
-        {erreur ? (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 }}>
-            <Text style={{ fontSize: 14, fontFamily: 'GrandParis-Medium', color: c.text, textAlign: 'center' }}>Impossible de charger le formulaire.</Text>
-            <Text style={{ fontSize: 12, fontFamily: 'GrandParis-Light', color: c.textSub, textAlign: 'center' }}>Vérifie ta connexion, puis réessaie.</Text>
-            <TouchableOpacity onPress={() => { setErreur(false); setChargement(true); setEssai(n => n + 1); }} style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, backgroundColor: c.accent }}>
-              <Text style={{ color: '#fff', fontFamily: 'GrandParis-Medium' }}>Réessayer</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => Linking.openURL(BUG_FORM_URL)}>
-              <Text style={{ color: c.accent, fontFamily: 'GrandParis-Medium' }}>Ouvrir dans le navigateur</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={{ flex: 1 }}>
-            <WebView
-              key={essai}
-              source={{ uri: url }}
-              style={{ flex: 1, backgroundColor: c.bg }}
-              injectedJavaScriptBeforeContentLoaded={isDark ? cssSombre : undefined}
-              onLoadEnd={() => setChargement(false)}
-              onError={() => { setErreur(true); setChargement(false); }}
-              onHttpError={() => { setErreur(true); setChargement(false); }}
-              setSupportMultipleWindows={false}
-              // Reste dans le formulaire ; tout autre lien (ex : site de Tally)
-              // s'ouvre dans le navigateur plutôt que dans l'app.
-              onShouldStartLoadWithRequest={(req) => {
-                if (req.url.startsWith('https://tally.so')) return true;
-                if (req.url.startsWith('about:')) return true;
-                Linking.openURL(req.url).catch(() => {});
-                return false;
-              }}
-            />
-            {chargement ? (
-              <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-                <ActivityIndicator size="large" color={c.accent} />
-              </View>
-            ) : null}
-          </View>
-        )}
-      </View>
-    </ModalBackdrop>
+    <View style={[StyleSheet.absoluteFill, { zIndex: 20000, elevation: 20 }]}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.25)', opacity: anim }]} />
+      <Animated.View style={{ flex: 1, marginTop: insets.top + 12, paddingBottom: insets.bottom, backgroundColor: c.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden',
+        transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [hauteur, 0] }) }] }}>
+        <FormulaireSignalement onFermer={fermerEnGlissant} />
+      </Animated.View>
+    </View>
   );
 }
 
@@ -1985,16 +1935,51 @@ function FavorisScreen({ favoris, onSupprimerFavori, onSelectionnerGare, onReord
 // fondu + léger zoom ressort). Un seul hook + deux composants réutilisés
 // partout, pour ne pas réimplémenter (et re-casser, comme ça a été le cas
 // sur la visite guidée) ce mécanisme à chaque nouvelle modale.
-function useModalCardAnim(visible: boolean, sansRebond = false) {
+// `demandeOuverture` : compteur augmenté à CHAQUE demande d'ouverture. Indispensable avec `fermer` : si la demande
+// d'ouverture arrive pendant que la fenêtre se ferme, `visible` peut ne jamais passer à false aux yeux de React
+// (les deux mises à jour sont regroupées) ; sans ce compteur, la fenêtre restait hors de l'écran, crue ouverte.
+function useModalCardAnim(visible: boolean, sansRebond = false, demandeOuverture = 0) {
   const anim = useRef(new Animated.Value(0)).current;
   // `mounted` reste true pendant l'animation de fermeture (visible passe à
   // false immédiatement côté parent, mais on ne démonte qu'une fois l'anim
   // terminée) — sinon `anim` reste bloqué à sa valeur finale et la prochaine
   // ouverture ne rejoue plus rien visuellement.
   const [mounted, setMounted] = useState(visible);
+  const dejaSortie = useRef(false);
+  // Pages glissantes : la sortie est un RESSORT. `Animated.timing` est calculé à 60 images par seconde par React Native,
+  // même sur un écran à 120 Hz (la fenêtre n'avançait qu'une image sur deux) ; un ressort est calculé à chaque image.
+  // Environ 0,3 s, sans rebond ; les seuils de repos évitent une longue fin invisible.
+  const sortie = () => sansRebond
+    ? Animated.spring(anim, { toValue: 0, stiffness: 200, damping: 19, mass: 0.5, overshootClamping: true, restDisplacementThreshold: 0.002, restSpeedThreshold: 0.02, useNativeDriver: true })
+    : Animated.timing(anim, { toValue: 0, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true });
+  // Fermeture demandée par l'utilisateur : le mouvement part au toucher et `apres` (qui met à jour tout l'écran
+  // principal, donc occupe l'app un moment) n'est appelé qu'une fois la fenêtre sortie. Dans l'autre ordre, le départ
+  // attendait la fin de cette mise à jour.
+  // `apres` doit TOUJOURS être appelé : sinon la fenêtre est hors de l'écran mais l'app la croit ouverte, et son bouton
+  // ne la rouvre plus. D'où : appel même si le mouvement est interrompu, et un minuteur de secours s'il ne signale jamais
+  // sa fin. Seule la dernière demande compte (deux appuis, ou réouverture entre-temps).
+  const demande = useRef(0);
+  const fermer = (apres: () => void) => {
+    const numero = ++demande.current;
+    let fait = false;
+    const terminer = () => {
+      if (fait || numero !== demande.current) return;
+      fait = true;
+      clearTimeout(secours);
+      dejaSortie.current = true;
+      apres();
+    };
+    const secours = setTimeout(terminer, 700);
+    sortie().start(terminer);
+  };
   useEffect(() => {
     if (visible) {
-      setMounted(true);
+      demande.current += 1;
+      dejaSortie.current = false;
+      // Le mouvement ne part qu'une fois la fenêtre EN PLACE (l'effet repasse quand `mounted` change). Lancé en même
+      // temps que sa construction, il pouvait être arrêté par le retrait de la précédente (réouverture 0,4 à 0,7 s après
+      // la fermeture) : la fenêtre restait hors de l'écran alors qu'elle était « ouverte ».
+      if (!mounted) { setMounted(true); return; }
       // Timing + easing plutôt qu'un spring : un spring anime aussi l'opacité
       // (pas seulement l'échelle) puisque les deux partagent la même valeur
       // `anim`, et le léger rebond d'un spring sur une opacité (qui doit
@@ -2012,10 +1997,11 @@ function useModalCardAnim(visible: boolean, sansRebond = false) {
         Animated.timing(anim, { toValue: 1, duration: 280, easing: Easing.out(Easing.back(1.4)), useNativeDriver: true }).start();
       }
     } else if (mounted) {
-      Animated.timing(anim, { toValue: 0, duration: sansRebond ? 260 : 200, easing: sansRebond ? Easing.bezier(0.4, 0, 0.2, 1) : Easing.in(Easing.cubic), useNativeDriver: true }).start(() => setMounted(false));
+      if (dejaSortie.current) { dejaSortie.current = false; setMounted(false); }
+      else sortie().start(() => setMounted(false));
     }
-  }, [visible]);
-  return { anim, mounted };
+  }, [visible, mounted, demandeOuverture]);
+  return { anim, mounted, fermer };
 }
 
 // Depuis expo-blur 55+, le flou "dimezisBlurView" sur Android n'opère plus
@@ -2384,6 +2370,11 @@ function AppInner() {
   const [panelIsOpen, setPanelIsOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showBugForm, setShowBugForm] = useState(false);
+  // Toute ouverture des paramètres ou du signalement passe par ces deux fonctions (voir useModalCardAnim).
+  const [ouverturesReglages, setOuverturesReglages] = useState(0);
+  const [ouverturesSignalement, setOuverturesSignalement] = useState(0);
+  const ouvrirReglages = () => { setShowSettings(true); setOuverturesReglages(n => n + 1); };
+  const ouvrirSignalement = () => { setShowBugForm(true); setOuverturesSignalement(n => n + 1); };
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showDebugOverlay, setShowDebugOverlay] = useState(false);
@@ -2649,6 +2640,7 @@ function AppInner() {
   const reglagesFlouRef = useRef<View | null>(null);
   const [pageReglages, setPageReglages] = useState<PageParametres>('principal');
   const retourReglagesRef = useRef<() => boolean>(() => false);
+  const retourSignalementRef = useRef<() => void>(() => {});
   const [demandeAlertes, setDemandeAlertes] = useState(0);
   const [reglagesFloutables, setReglagesFloutables] = useState(false);
 
@@ -3224,7 +3216,7 @@ function AppInner() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (showBugFormRef.current) { setShowBugForm(false); return true; }
+      if (showBugFormRef.current) { retourSignalementRef.current(); return true; }
       if (showSettingsRef.current) { if (!retourReglagesRef.current()) setShowSettings(false); return true; }
       // On consomme l'événement (empêche de quitter l'app) sans fermer le
       // tuto : impossible de le passer, y compris via le bouton retour.
@@ -3282,7 +3274,7 @@ function AppInner() {
         estFavori={estFavori}
         onHeaderLayout={setHeaderHeight}
         onGareChoisie={ouvrirGare}
-        onOpenSettings={() => { setPageReglages('principal'); setShowSettings(true); }}
+        onOpenSettings={() => { setPageReglages('principal'); ouvrirReglages(); }}
         onClosePanel={() => setActiveTab('accueil')}
         onMapTapped={fermerPanel}
         updateDownloadingBg={updateDownloadingBg}
@@ -3550,10 +3542,10 @@ function AppInner() {
       </BlurTargetView>
 
       {/* Modal paramètres */}
-      <SettingsModal pageDemandee={pageReglages} retourRef={retourReglagesRef} onAjouterLigne={() => { setShowSettings(false); setActiveTab('trafic'); setDemandeAlertes(n => n + 1); }} cibleFlouRef={reglagesFlouRef} onCibleFlou={setReglagesFloutables} onReportBug={() => setShowBugForm(true)} onClearMapCache={viderCacheCarte} visible={showSettings} onClose={() => setShowSettings(false)} showDebugOverlay={showDebugOverlay} setShowDebugOverlay={(v) => { setShowDebugOverlay(v); AsyncStorage.setItem('@gp_debug_overlay', v ? '1' : '0').catch(() => {}); }} flouActif={flouActif} setFlouActif={(v) => { setFlouActif(v); AsyncStorage.setItem('@gp_debug_flou', v ? '1' : '0').catch(() => {}); }} scannerBeta={scannerBeta} setScannerBeta={(v) => { setScannerBeta(v); AsyncStorage.setItem('@gp_scanner_beta', v ? '1' : '0').catch(() => {}); }} pushToken={pushToken} onOpenGhostStop={() => { ouvrirGare(GHOST_STOP_ID, GHOST_STOP_LABEL); setShowSettings(false); }} onReplayWhatsNew={() => { AsyncStorage.removeItem('@gp_whatsnew_seen_version').catch(() => {}); setShowWhatsNew(true); }} onTestUpdateModal={() => { setUpdateReady(false); setFakeUpdateTest(true); setShowUpdateModal(true); }} onReplayOnboarding={() => { setActiveTab('accueil'); setShowOnboarding(true); }} hasPendingUpdate={hasPendingUpdate} onOpenPendingUpdate={handleOpenPendingUpdate} />
-      <BugReportModal visible={showBugForm} onClose={() => setShowBugForm(false)} />
+      <SettingsModal demandeOuverture={ouverturesReglages} pageDemandee={pageReglages} retourRef={retourReglagesRef} onAjouterLigne={() => { setShowSettings(false); setActiveTab('trafic'); setDemandeAlertes(n => n + 1); }} cibleFlouRef={reglagesFlouRef} onCibleFlou={setReglagesFloutables} onReportBug={ouvrirSignalement} onClearMapCache={viderCacheCarte} visible={showSettings} onClose={() => setShowSettings(false)} showDebugOverlay={showDebugOverlay} setShowDebugOverlay={(v) => { setShowDebugOverlay(v); AsyncStorage.setItem('@gp_debug_overlay', v ? '1' : '0').catch(() => {}); }} flouActif={flouActif} setFlouActif={(v) => { setFlouActif(v); AsyncStorage.setItem('@gp_debug_flou', v ? '1' : '0').catch(() => {}); }} scannerBeta={scannerBeta} setScannerBeta={(v) => { setScannerBeta(v); AsyncStorage.setItem('@gp_scanner_beta', v ? '1' : '0').catch(() => {}); }} pushToken={pushToken} onOpenGhostStop={() => { ouvrirGare(GHOST_STOP_ID, GHOST_STOP_LABEL); setShowSettings(false); }} onReplayWhatsNew={() => { AsyncStorage.removeItem('@gp_whatsnew_seen_version').catch(() => {}); setShowWhatsNew(true); }} onTestUpdateModal={() => { setUpdateReady(false); setFakeUpdateTest(true); setShowUpdateModal(true); }} onReplayOnboarding={() => { setActiveTab('accueil'); setShowOnboarding(true); }} hasPendingUpdate={hasPendingUpdate} onOpenPendingUpdate={handleOpenPendingUpdate} />
+      <BugReportModal visible={showBugForm} demandeOuverture={ouverturesSignalement} onClose={() => setShowBugForm(false)} retourRef={retourSignalementRef} />
       <BlurTargetContext.Provider value={reglagesFloutables ? reglagesFlouRef : blurTargetRef}>
-      <WhatsNewModal visible={showWhatsNew} onClose={() => setShowWhatsNew(false)} onOpenChangelog={() => { setPageReglages('historique'); setShowSettings(true); }} />
+      <WhatsNewModal visible={showWhatsNew} onClose={() => setShowWhatsNew(false)} onOpenChangelog={() => { setPageReglages('historique'); ouvrirReglages(); }} />
       <UpdateModal
         visible={showUpdateModal}
         mode={updateReady ? 'ready' : 'prompt'}

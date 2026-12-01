@@ -8,6 +8,10 @@ if (-not (Test-Path -LiteralPath $cle)) { throw "Fichier de clé introuvable : $
 $gradle = Join-Path $app 'android\app\build.gradle'
 if (-not (Test-Path -LiteralPath $gradle)) { throw "Dossier app\android absent : faire d'abord le prebuild de production." }
 if (-not (Select-String -LiteralPath $gradle -Pattern "applicationId 'fun.grandpaname.app'" -SimpleMatch -Quiet)) { throw "Le dossier app\android n'est pas celui de production." }
+$env_app = Join-Path $app '.env'
+foreach ($variable in 'EXPO_PUBLIC_SIGNALEMENT_JETON', 'EXPO_PUBLIC_SIGNALEMENT_CLE') {
+  if (-not (Select-String -LiteralPath $env_app -Pattern "^$variable=." -Quiet)) { throw "app\.env : $variable manque, le formulaire de signalement serait indisponible." }
+}
 
 function ConvertTo-Clair([System.Security.SecureString]$s) {
   [System.Net.NetworkCredential]::new('', $s).Password

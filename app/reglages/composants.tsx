@@ -40,7 +40,7 @@ export function PageReglages({ icone, titre, sousTitre, action, onAction, childr
         />
       </View>
       <View style={{ flex: 1 }}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.contenu}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.contenu} keyboardShouldPersistTaps="handled">
           {children}
         </ScrollView>
         {/* Les fondus sont posés APRÈS la liste : avant, la liste les recouvrirait. */}

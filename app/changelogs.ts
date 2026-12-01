@@ -9,6 +9,14 @@ export type ChangelogEntry = {
 // « Correction d'un bug … ». Les nouveautés et améliorations passent avant.
 export const CHANGELOGS: ChangelogEntry[] = [
   {
+    version: '3.4.2',
+    date: 'En préparation',
+    content: `**🛠️ Améliorations et Corrections**
+* Nouveau formulaire de signalement dans l'app : bug, idée, suggestion ou question, avec une capture d'écran si tu veux.
+
+Bon voyage !`,
+  },
+  {
     version: '3.4.1',
     date: '27 novembre 2026',
     content: `**🛠️ Améliorations et Corrections**
