@@ -1,0 +1,28 @@
+{
+  "slug": "grand-paname",
+  "name": "Grand Paname",
+  "tag": "L'application phare",
+  "tagline": "Tout le réseau d'Île-de-France dans la poche.",
+  "pitch": "Une carte au centre, des horaires qui suivent ton doigt, et les alertes des lignes que tu prends.",
+  "accent": "#0ca8d8",
+  "glow": "#0ca8d8",
+  "tile": "#0ca8d8",
+  "btn_text": "#041b3b",
+  "format": "phone",
+  "chips": ["Android", "React Native · Expo"],
+  "hero_hint": "L'écran d'accueil : la carte du réseau",
+  "icon": "icon.png",
+  "links": [
+    { "kind": "project", "label": "Voir le projet", "url": "https://github.com/MaxPyroli/grand-paname-app" }
+  ],
+  "legal": [],
+  "privacy_page": "docs/confidentialite.html",
+  "features": [
+    { "title": "La carte au centre", "text": "Une carte plein écran du réseau, avec les lignes de métro, RER et tram en couleurs. On cherche un arrêt, on touche, on voit.", "hint": "La carte zoomée sur un quartier, avec les lignes" },
+    { "title": "Les horaires, au doigt", "text": "Les prochains passages d'un arrêt dans un volet qui suit ton geste : on le tire pour l'ouvrir, on le glisse pour le fermer.", "hint": "Le volet des horaires ouvert sur un arrêt" },
+    { "title": "Info trafic et alertes", "text": "L'onglet Trafic regroupe les perturbations du réseau. Suis tes lignes pour recevoir une notification quand ça bloque.", "hint": "L'onglet Trafic avec quelques perturbations" },
+    { "title": "Tes favoris", "text": "Tes arrêts et tes lignes habituels à portée de pouce, dans l'onglet Favoris.", "hint": "L'onglet Favoris rempli" },
+    { "title": "Trois thèmes", "text": "Clair, sombre, et sombre OLED pour les écrans qui éteignent les pixels noirs.", "hint": "Le même écran en thème sombre OLED" }
+  ],
+  "shots": ["01-light.jpg"]
+}
