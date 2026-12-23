@@ -1,10 +1,11 @@
-import { useContext, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, Image, Keyboard, Linking, Platform, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View, type TextInputProps } from 'react-native';
-import Reanimee, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, SlideInDown, ZoomIn, ZoomOut, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { useEffect, useRef, useState } from 'react';
+import { Dimensions, Image, Keyboard, Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import Reanimee, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, SlideInDown, ZoomIn, ZoomOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { ThemeContext, useColors } from './theme';
+import { useColors } from './theme';
+import { Bouton, Champ, LienTexte } from './controles';
 import { Icon } from './Icon';
-import { Avertissement, Carte, PageReglages, Selecteur } from './reglages/composants';
+import { Avertissement, Carte, PageReglages } from './reglages/composants';
 import { APP_VERSION, SIGNALEMENT_JETON, SIGNALEMENT_CLE } from './constants';
 import {
   envoyerSignalement, limiteDetails, ErreurSignalement, TITRE_MAX, IMAGE_MAX_OCTETS, IMAGE_COTE_MAX, type TypeSignalement,
@@ -12,9 +13,8 @@ import {
 
 // Formulaire de signalement natif ; l'envoi est dans signalement.ts.
 
-const TYPES: { cle: TypeSignalement; titre: string }[] = [
-  { cle: 'bug', titre: 'Bug' }, { cle: 'idea', titre: 'Idée' }, { cle: 'suggestion', titre: 'Suggestion' }, { cle: 'question', titre: 'Question' },
-];
+// Ce formulaire ne sert qu'à signaler des bugs (décision du 02/12/2026) : le type est toujours « bug », sans choix pour l'utilisateur.
+const TYPE: TypeSignalement = 'bug';
 
 const SYSTEME = Platform.OS === 'android' ? `Android ${Platform.constants.Release}` : `${Platform.OS} ${Platform.Version}`;
 const INFOS = `Grand Paname ${APP_VERSION} · ${SYSTEME}`;
@@ -49,47 +49,8 @@ async function preparerCapture(uri: string, largeur: number, hauteur: number): P
   throw new ErreurSignalement('Cette image est trop lourde.');
 }
 
-function Champ({ titre, facultatif, style, ...saisie }: { titre: string; facultatif?: boolean } & TextInputProps) {
-  const c = useColors();
-  return (
-    <View style={styles.champ}>
-      <Text style={[styles.libelle, { color: c.text }]}>
-        {titre}{facultatif ? <Text style={[styles.facultatif, { color: c.textSub }]}>  (facultatif)</Text> : null}
-      </Text>
-      <TextInput
-        accessibilityLabel={titre}
-        placeholderTextColor={c.textSub}
-        selectionColor={c.accent}
-        style={[styles.saisie, { color: c.text, backgroundColor: c.bgSubtle, borderColor: c.borderCard }, style]}
-        {...saisie}
-      />
-    </View>
-  );
-}
-
-function Bouton({ titre, onPress, occupe }: { titre: string; onPress: () => void; occupe?: boolean }) {
-  const c = useColors();
-  const { isDark } = useContext(ThemeContext);
-  const couleur = isDark ? '#000' : '#fff';
-  const enfonce = useSharedValue(1);
-  const forme = useAnimatedStyle(() => ({ transform: [{ scale: enfonce.value }] }));
-  return (
-    <Pressable onPress={onPress} disabled={occupe} accessibilityRole="button" accessibilityState={{ busy: occupe }} accessibilityLabel={titre}
-      onPressIn={() => { enfonce.value = withTiming(0.97, { duration: 90 }); }}
-      onPressOut={() => { enfonce.value = withSpring(1, { damping: 12, stiffness: 220, mass: 0.5 }); }}
-      style={styles.zoneBouton}>
-      <Reanimee.View style={[styles.bouton, { backgroundColor: c.accent }, forme]}>
-        {occupe
-          ? <Reanimee.View key="rond" entering={APPARAIT} exiting={DISPARAIT} style={styles.dansBouton}><ActivityIndicator color={couleur} /></Reanimee.View>
-          : <Reanimee.View key="titre" entering={APPARAIT} exiting={DISPARAIT} style={styles.dansBouton}><Text style={[styles.titreBouton, { color: couleur }]}>{titre}</Text></Reanimee.View>}
-      </Reanimee.View>
-    </Pressable>
-  );
-}
-
 export function FormulaireSignalement({ onFermer }: { onFermer: () => void }) {
   const c = useColors();
-  const [type, setType] = useState<TypeSignalement>('bug');
   const [titre, setTitre] = useState('');
   const [details, setDetails] = useState('');
   const [email, setEmail] = useState('');
@@ -134,7 +95,7 @@ export function FormulaireSignalement({ onFermer }: { onFermer: () => void }) {
     setErreur('');
     setEnvoi(true);
     try {
-      setNumero(await envoyerSignalement({ type, titre, details, email, image: capture?.octets }, INFOS, { jeton: SIGNALEMENT_JETON, cle: SIGNALEMENT_CLE }));
+      setNumero(await envoyerSignalement({ type: TYPE, titre, details, email, image: capture?.octets }, INFOS, { jeton: SIGNALEMENT_JETON, cle: SIGNALEMENT_CLE }));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -144,17 +105,17 @@ export function FormulaireSignalement({ onFermer }: { onFermer: () => void }) {
     }
   };
 
-  const recommencer = () => { setType('bug'); setTitre(''); setDetails(''); setCapture(null); setErreur(''); setNumero(null); };
+  const recommencer = () => { setTitre(''); setDetails(''); setCapture(null); setErreur(''); setNumero(null); };
   const disponible = !!SIGNALEMENT_JETON && !!SIGNALEMENT_CLE;
 
   return (
     <View ref={page} collapsable={false} style={{ flex: 1 }}>
       <Reanimee.View style={[{ flex: 1 }, place]}>
-      <PageReglages icone="bug" titre="Signalement" sousTitre="Un bug, une idée, une question ?" action="Fermer" onAction={onFermer}>
+      <PageReglages icone="bug" titre="Signalement" sousTitre="Un bug à nous signaler ?" action="Fermer" onAction={onFermer}>
         {!disponible ? (
           <Carte style={styles.fin}>
             <Text style={[styles.texte, { color: c.text }]}>Le formulaire n’est pas disponible dans cette version de l’app.</Text>
-            <Bouton titre="Nous écrire par e-mail" onPress={() => Linking.openURL('mailto:contact@panamedev.fr').catch(() => {})} />
+            <Bouton titre="Nous écrire par e-mail" onPress={() => { Linking.openURL('mailto:contact@panamedev.fr').catch(() => {}); }} style={styles.pleineLargeur} />
           </Carte>
         ) : numero !== null ? (
           <Reanimee.View key="merci" entering={SlideInDown.duration(420).easing(COURBE)}>
@@ -167,21 +128,18 @@ export function FormulaireSignalement({ onFermer }: { onFermer: () => void }) {
                 {Number.isFinite(numero) && numero > 0 ? `Ton signalement n° ${numero} est bien arrivé.` : 'Ton signalement est bien arrivé.'}
               </Reanimee.Text>
               <Reanimee.View entering={arriveeTexte(3)} style={styles.suites}>
-                <Bouton titre="Fermer" onPress={onFermer} />
-                <TouchableOpacity onPress={recommencer} style={styles.lien} accessibilityRole="button">
-                  <Text style={[styles.titreLien, { color: c.accent }]}>Envoyer un autre signalement</Text>
-                </TouchableOpacity>
+                <Bouton titre="Fermer" onPress={onFermer} style={styles.pleineLargeur} />
+                <LienTexte titre="Envoyer un autre signalement" onPress={recommencer} />
               </Reanimee.View>
             </Carte>
           </Reanimee.View>
         ) : (
           <>
             <Carte style={styles.carte}>
-              <Selecteur options={TYPES} valeur={type} onChange={setType} />
               <Champ titre="En bref" value={titre} onChangeText={setTitre} maxLength={TITRE_MAX} editable={!envoi}
                 placeholder="Ex. L’appli plante au lancement" />
               <Champ titre="Détails" facultatif value={details} onChangeText={setDetails} maxLength={limiteDetails(INFOS)} editable={!envoi}
-                multiline textAlignVertical="top" placeholder="Comment ça arrive, ce que tu voudrais…" style={styles.long} />
+                multiline textAlignVertical="top" placeholder="Comment ça arrive, que faisais-tu juste avant ?" style={styles.long} />
             </Carte>
             <Reanimee.View layout={SUIVRE}>
             <Carte style={styles.carte}>
@@ -193,16 +151,11 @@ export function FormulaireSignalement({ onFermer }: { onFermer: () => void }) {
                   </Reanimee.View>
                 ) : null}
                 <Reanimee.View layout={SUIVRE}>
-                  <TouchableOpacity onPress={choisirCapture} disabled={preparation || envoi} accessibilityRole="button" style={[styles.pilule, { backgroundColor: c.pillCenter }]}>
-                    {preparation ? <ActivityIndicator size="small" color={c.accent} />
-                      : <Text style={[styles.titreLien, { color: c.accent }]}>{capture ? 'Changer' : 'Ajouter une image'}</Text>}
-                  </TouchableOpacity>
+                  <Bouton titre={capture ? 'Changer' : 'Ajouter une image'} onPress={choisirCapture} variante="secondaire" taille="moyen" occupe={preparation} desactive={envoi} />
                 </Reanimee.View>
                 {capture ? (
                   <Reanimee.View layout={SUIVRE} entering={APPARAIT} exiting={DISPARAIT}>
-                    <TouchableOpacity onPress={() => setCapture(null)} disabled={envoi} accessibilityRole="button" style={styles.lien}>
-                      <Text style={[styles.titreLien, { color: c.textSub }]}>Retirer</Text>
-                    </TouchableOpacity>
+                    <LienTexte titre="Retirer" ton="secondaire" onPress={() => setCapture(null)} desactive={envoi} />
                   </Reanimee.View>
                 ) : null}
               </View>
@@ -212,7 +165,7 @@ export function FormulaireSignalement({ onFermer }: { onFermer: () => void }) {
             </Reanimee.View>
             {erreur ? <Reanimee.View key={erreur} entering={FadeInDown.duration(240).easing(COURBE)} exiting={DISPARAIT}><Avertissement texte={erreur} /></Reanimee.View> : null}
             <Reanimee.View layout={SUIVRE}>
-              <Bouton titre="Envoyer" onPress={envoyer} occupe={envoi || preparation} />
+              <Bouton titre="Envoyer" onPress={envoyer} occupe={envoi || preparation} style={styles.pleineLargeur} />
               <Text style={[styles.mention, { color: c.textSub }]}>La version de l’app et celle de ton système sont jointes à l’envoi : {INFOS}.</Text>
             </Reanimee.View>
           </>
@@ -225,23 +178,14 @@ export function FormulaireSignalement({ onFermer }: { onFermer: () => void }) {
 
 const styles = StyleSheet.create({
   carte: { paddingTop: 14, paddingBottom: 14 },
-  champ: { marginTop: 14 },
   libelle: { fontSize: 14, fontFamily: 'GrandParis-Medium', marginBottom: 6, marginHorizontal: 2 },
   facultatif: { fontSize: 12, fontFamily: 'GrandParis-Light' },
-  saisie: { borderWidth: 1, borderRadius: 15, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, fontFamily: 'GrandParis-Regular', minHeight: 44 },
   long: { minHeight: 110, maxHeight: 220 },
   capture: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
   vignette: { width: 56, height: 56, borderRadius: 12, borderWidth: 1 },
-  pilule: { height: 36, minWidth: 90, borderRadius: 18, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
-  lien: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 4 },
-  titreLien: { fontSize: 14, fontFamily: 'GrandParis-Medium' },
-  zoneBouton: { alignSelf: 'stretch', marginTop: 8 },
-  bouton: { height: 48, borderRadius: 24 },
-  // Le texte et le rond se croisent au même endroit.
-  dansBouton: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  pleineLargeur: { alignSelf: 'stretch', marginTop: 8 },
   suites: { alignSelf: 'stretch', alignItems: 'center', gap: 8 },
   rondValide: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center' },
-  titreBouton: { fontSize: 15, fontFamily: 'GrandParis-Medium' },
   mention: { fontSize: 11, lineHeight: 15, fontFamily: 'GrandParis-Light', textAlign: 'center', marginTop: 10, marginHorizontal: 8 },
   fin: { alignItems: 'center', paddingVertical: 24, gap: 8 },
   merci: { fontSize: 20, fontFamily: 'GrandParis-Bold' },

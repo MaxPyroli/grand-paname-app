@@ -102,6 +102,13 @@ function getMapHTML(isDark: boolean, oled: boolean) {
     }
   #glass{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:2000}
   .gl{position:absolute;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transform:translateZ(0);will-change:backdrop-filter;-webkit-backface-visibility:hidden;backface-visibility:hidden}
+    /* Easter egg : étiquettes des dates d'ouverture des lignes 15 à 18 (voir setGpe). Posées au-dessus (haut) ou au-dessous (bas) du tracé. */
+    .gpeEt{position:absolute;white-space:nowrap;pointer-events:none;font-family:"GrandParis";font-weight:800;font-size:10px;line-height:16px;
+      color:#25303b;background:rgba(255,255,255,0.94);border-radius:11px;padding:2px 7px 2px 3px;box-shadow:0 1px 4px rgba(0,0,0,0.3);transform:translate(-50%,-140%)}
+    .gpeEt.bas{transform:translate(-50%,40%)}
+    .gpeEt .gpeN{display:inline-block;width:16px;height:16px;border-radius:8px;text-align:center;font-size:9px;margin-right:4px;vertical-align:top}
+    body.sombre .gpeEt{background:rgba(1,14,38,0.92);color:#ddeeff;box-shadow:0 1px 4px rgba(0,0,0,0.6)}
+    .gpe-sans-etiquettes .gpeEt{display:none}
   </style>
 </head>
 <body>
@@ -489,6 +496,40 @@ function getMapHTML(isDark: boolean, oled: boolean) {
     });
   }
 
+  // Easter egg : tracés des lignes 15 à 18 du Grand Paris Express (pas encore en service), en pointillés aux couleurs des
+  // lignes, avec les gares et la date d'ouverture de chaque tronçon (données : assets/gpe-traces.json, voir
+  // scripts/preparer-gpe.js). Mêmes principes que les autres tracés : un seul canvas, rien d'interactif.
+  var gpeCouches=[];
+  var rendGpe=null;
+  function majEtiquettesGpe(){ document.getElementById('map').classList.toggle('gpe-sans-etiquettes',map.getZoom()<10.5); }
+  map.on('zoomend',majEtiquettesGpe);
+  function setGpe(data){
+    gpeCouches.forEach(function(l){map.removeLayer(l);});
+    gpeCouches=[];
+    if(!data) return;
+    if(!rendGpe) rendGpe=L.canvas({padding:0.5});
+    var texteSur={'15':'#ffffff','16':'#1d2430','17':'#1d2430','18':'#ffffff'};
+    Object.keys(data.lignes).forEach(function(code){
+      var ligne=data.lignes[code];
+      var plusLongue={};
+      ligne.sections.forEach(function(s){
+        // Sur le tronçon commun au 16 et au 17 (marqué commun), les deux couleurs alternent sans trou : tirets de 9 px, ceux du 17
+        // décalés d'un tiret. Ailleurs, pointillés ordinaires.
+        gpeCouches.push(L.polyline(s.pts,{color:ligne.couleur,weight:3.5,opacity:0.95,dashArray:s.commun?'9 9':'8 6',dashOffset:(s.commun&&code==='17')?'9':'0',lineCap:'butt',renderer:rendGpe,interactive:false}).addTo(map));
+        if(!plusLongue[s.date]||s.pts.length>plusLongue[s.date].pts.length) plusLongue[s.date]=s;
+      });
+      ligne.gares.forEach(function(g){
+        gpeCouches.push(L.circleMarker([g.lat,g.lon],{radius:3.5,weight:2,color:ligne.couleur,fillColor:'#ffffff',fillOpacity:1,renderer:rendGpe,interactive:false}).addTo(map));
+      });
+      Object.keys(plusLongue).forEach(function(date){
+        var s=plusLongue[date]; var m=s.pts[Math.floor(s.pts.length/2)];
+        var html='<div class="gpeEt'+((code==='17'||code==='18')?' bas':'')+'"><span class="gpeN" style="background:'+ligne.couleur+';color:'+texteSur[code]+'">'+code+'</span>'+date+'</div>';
+        gpeCouches.push(L.marker(m,{icon:L.divIcon({className:'',html:html,iconSize:[0,0]}),interactive:false,keyboard:false,zIndexOffset:400}).addTo(map));
+      });
+    });
+    majEtiquettesGpe();
+  }
+
   // Verre dépoli fait ICI (backdrop-filter, géré par le moteur de la WebView)
   // plutôt que par un flou natif qui recopie la WebView dans un calque et la
   // fait planter. Un rectangle flou par surface flottante de l'app, placé aux
@@ -578,6 +619,7 @@ function getMapHTML(isDark: boolean, oled: boolean) {
       : 'https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}&v=20261117';
     if(window._tileLayer){ map.removeLayer(window._tileLayer); }
     window._tileLayer = L.tileLayer(url,{maxZoom:19,subdomains:'abcd'}).addTo(map);
+    document.body.classList.toggle('sombre', !!isDark);
     document.body.style.background = fondCarte;
     document.getElementById('map').style.background = fondCarte;
     var s = document.getElementById('_gp_dots');
@@ -833,6 +875,8 @@ export type MapWebViewRef = {
     exits?: Array<{ number: number; name: string; lat: number; lon: number }>
   ) => void;
   setTransportData: (data: { stops: any[]; lines: any[] }) => void;
+  // Tracés des lignes 15 à 18 du Grand Paris Express (easter egg) ; `null` les retire.
+  setGpe: (data: object | null) => void;
   setNearbyStops: (stops: NearbyStopMarker[]) => void;
   recenterActiveStation: () => void;
   clearCache: () => void;
@@ -903,6 +947,9 @@ const MapWebView = forwardRef<MapWebViewRef, Props>(({ onStationSelected, onView
     },
     setNearbyStops: (stops) => {
       wvRef.current?.injectJavaScript(`setNearbyStops(${JSON.stringify(stops)});true;`);
+    },
+    setGpe: (data) => {
+      wvRef.current?.injectJavaScript(`setGpe(${JSON.stringify(data)});true;`);
     },
   }));
 

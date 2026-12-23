@@ -10,6 +10,7 @@ import { decouperSurligne, creerAnalyseStations, AnalyseStations } from './trafi
 import { PanelEmptyState } from './PanelEmptyState';
 import { effacerNotificationsLigne, type AlerteRecue } from './notifications';
 import { detailGPE } from './gpe';
+import { Bouton } from './controles';
 import { chargerDetailLigne, libelleMiseAJour, oublierDetailLigne, detailEnCache, DetailLigne, LigneTrafic, PerturbationLigne, CausePerturbation, TypePerturbation } from './traficApi';
 
 // Détail d'une ligne du volet Trafic (étape 1.3 du plan de la 3.4.0) : ses perturbations en cours puis à venir,
@@ -285,9 +286,7 @@ export default function TraficDetail({ ligne, alerte = null, verre, pret = true 
           title="Impossible de charger la ligne"
           description="Vérifie ta connexion, puis réessaie."
         />
-        <TouchableOpacity onPress={charger} style={[styles.reessayer, { backgroundColor: c.accent }]}>
-          <Text style={styles.reessayerTexte}>Réessayer</Text>
-        </TouchableOpacity>
+        <Bouton titre="Réessayer" taille="moyen" onPress={charger} style={styles.reessayer} />
       </View>
     );
   }
@@ -349,8 +348,7 @@ export default function TraficDetail({ ligne, alerte = null, verre, pret = true 
 
 const styles = StyleSheet.create({
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  reessayer: { height: 40, borderRadius: 20, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 40 },
-  reessayerTexte: { color: '#fff', fontFamily: 'GrandParis-Bold', fontSize: 14 },
+  reessayer: { marginBottom: 40 },
   videOnglet: { alignItems: 'center', justifyContent: 'center', paddingTop: 48, paddingHorizontal: 24, gap: 8 },
   videTitre: { fontSize: 16, fontFamily: 'GrandParis-Bold', textAlign: 'center' },
   videTexte: { fontSize: 13, fontFamily: 'GrandParis-Light', textAlign: 'center', lineHeight: 20 },

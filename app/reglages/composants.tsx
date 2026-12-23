@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Animated, ScrollView, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import Reanimee, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { ThemeContext, useColors, type ThemeColors } from '../theme';
 import { Icon, type IconName } from '../Icon';
@@ -74,6 +74,18 @@ export function Puce({ icone, famille = 'bleu' }: { icone: IconName; famille?: F
   );
 }
 
+// Petite étiquette arrondie (« Bêta »…) à côté d'un titre. `famille` : couleur (voir `Famille`), accent par défaut.
+export function Etiquette({ texte, famille = 'orange' }: { texte: string; famille?: Famille }) {
+  const c = useColors();
+  const { isDark } = useContext(ThemeContext);
+  const f = couleursFamille(famille, c, isDark);
+  return (
+    <View style={[styles.etiquette, { backgroundColor: f.fond }]}>
+      <Text style={[styles.texteEtiquette, { color: f.trait }]}>{texte}</Text>
+    </View>
+  );
+}
+
 export function Chevron({ couleur }: { couleur?: string }) {
   const c = useColors();
   return <View style={{ marginRight: 4 }}><Icon name="avancer" size={12} color={couleur ?? c.accent} /></View>;
@@ -113,16 +125,22 @@ export function ChevronDepliant({ ouvert }: { ouvert: boolean }) {
 
 // ── Ligne ──────────────────────────────────────────────────────────────────────
 // `droite` : 'suivant' (flèche), 'externe' (ouvre un autre écran du téléphone), un élément libre, ou rien.
-export function LigneReglage({ icone, famille, titre, texte, droite = 'suivant', onPress, desactivee, trait, deplie }: {
+export function LigneReglage({ icone, famille, titre, texte, droite = 'suivant', onPress, desactivee, trait, deplie, badge }: {
   icone: IconName; famille?: Famille; titre: string; texte?: string; droite?: 'suivant' | 'externe' | React.ReactNode | null;
   onPress?: () => void; desactivee?: boolean; trait?: boolean; deplie?: boolean;   // `deplie` : ligne qui ouvre un contenu sous elle
+  badge?: string;   // étiquette à côté du titre (ex. « Bêta »)
 }) {
   const c = useColors();
   const contenu = (
     <>
       <Puce icone={icone} famille={famille} />
       <View style={{ flex: 1, marginRight: 10 }}>
-        <Text style={[styles.titre, { color: c.text }]}>{titre}</Text>
+        {badge ? (
+          <View style={styles.titreBadge}>
+            <Text style={[styles.titre, { color: c.text }]}>{titre}</Text>
+            <Etiquette texte={badge} famille={famille} />
+          </View>
+        ) : <Text style={[styles.titre, { color: c.text }]}>{titre}</Text>}
         {texte ? <Text style={[styles.texte, { color: c.textSub }]}>{texte}</Text> : null}
       </View>
       {droite === 'suivant' ? <Chevron couleur={famille === 'orange' ? c.textSub : undefined} />
@@ -134,6 +152,29 @@ export function LigneReglage({ icone, famille, titre, texte, droite = 'suivant',
   return onPress
     ? <TouchableOpacity activeOpacity={0.6} style={style} onPress={onPress} disabled={desactivee} accessibilityRole="button" accessibilityState={deplie === undefined ? undefined : { expanded: deplie }}>{contenu}</TouchableOpacity>
     : <View style={style} pointerEvents={desactivee ? 'none' : 'auto'}>{contenu}</View>;
+}
+
+// Ligne de texte sans icône : un titre, un texte et, au besoin, un lien (adresse web ou « mailto: ») qui s'ouvre au toucher.
+// À empiler dans une `Carte` (`trait` : filet au-dessus, pour séparer de la ligne précédente). Première utilisation : la
+// page « Mentions légales ». `libelleLien` : texte du lien si l'adresse complète est trop longue.
+export function LigneTexte({ titre, texte, lien, libelleLien, trait }: { titre: string; texte?: string; lien?: string; libelleLien?: string; trait?: boolean }) {
+  const c = useColors();
+  const contenu = (
+    <>
+      <Text style={[styles.titre, { color: c.text }]}>{titre}</Text>
+      {texte ? <Text style={[styles.texte, { color: c.textSub }]}>{texte}</Text> : null}
+      {lien ? (
+        <View style={styles.lienTexte}>
+          <Text style={[styles.texteLien, { color: c.accent }]} numberOfLines={1}>{libelleLien ?? lien}</Text>
+          <Icon name="externe" size={14} color={c.accent} />
+        </View>
+      ) : null}
+    </>
+  );
+  const style = [styles.ligneTexte, trait && { borderTopWidth: 1, borderTopColor: c.border }];
+  return lien
+    ? <TouchableOpacity activeOpacity={0.6} style={style} onPress={() => { Linking.openURL(lien).catch(() => {}); }} accessibilityRole="link" accessibilityLabel={`${titre}, ${libelleLien ?? lien}`}>{contenu}</TouchableOpacity>
+    : <View style={style}>{contenu}</View>;
 }
 
 export function Interrupteur({ actif, onChange, label, desactive }: { actif: boolean; onChange: (v: boolean) => void; label: string; desactive?: boolean }) {
@@ -242,6 +283,12 @@ const styles = StyleSheet.create({
   ligne: { flexDirection: 'row', alignItems: 'center', minHeight: 62, paddingVertical: 8 },
   titre: { fontSize: 15, fontFamily: 'GrandParis-Medium' },
   texte: { fontSize: 12, lineHeight: 16, fontFamily: 'GrandParis-Light', marginTop: 2 },
+  titreBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  etiquette: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  texteEtiquette: { fontSize: 10, fontFamily: 'GrandParis-Bold', letterSpacing: 0.5, textTransform: 'uppercase' },
+  ligneTexte: { paddingVertical: 11 },
+  lienTexte: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5 },
+  texteLien: { fontSize: 12, fontFamily: 'GrandParis-Medium', flexShrink: 1 },
   depliant: { overflow: 'hidden' },
   depliantContenu: { position: 'absolute', left: 0, right: 0, top: 0 },
   rail: { width: 44, height: 26, borderRadius: 13, paddingHorizontal: 3, justifyContent: 'center' },

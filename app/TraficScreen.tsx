@@ -6,6 +6,9 @@ import { Icon, IconInfoTraficCouleur } from './Icon';
 import { PanelLayout, PANEL_CONTENT_TOP_PAD } from './PanelLayout';
 import { PanelHeader, PanelIconAction, PanelPillAction } from './PanelHeader';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useGpe, basculerGpe } from './gpeEtat';
+import { useRetourPredictif } from './retourPredictif';
+import { Bouton } from './controles';
 import TraficDetail from './TraficDetail';
 import { refCible } from './tutoCibles';
 import type { AlerteRecue } from './notifications';
@@ -84,7 +87,6 @@ const LIBELLE_ETAT: Record<EtatTrafic, string> = { normal: 'Trafic normal', info
 // les lignes 15 à 18 du Grand Paris Express parmi les lignes de métro. Pas encore en service : elles se présentent comme les
 // autres, avec une information sur leurs ouvertures prévues (voir `gpe.ts`).
 const DOIGTS_GPE = ['14'];
-const CLE_GPE = '@gp_easter_gpe';
 const LIGNES_GPE: LigneTrafic[] = ['15', '16', '17', '18'].map(code => ({
   id: 'gpe-' + code, code, color: '888888', textColor: 'FFFFFF', mode: 'METRO', etat: 'info', nbPerturbations: 1,
 }));
@@ -157,7 +159,7 @@ export default function TraficScreen({ actif, verre, retour, onDetail, ouvrirId,
   const [lignes, setLignes] = useState<LigneTrafic[] | null>(null);
   const [erreur, setErreur] = useState(false);
   const derniere = useRef(0);
-  const [gpe, setGpe] = useState(false);
+  const gpe = useGpe();   // partagé avec la carte, qui dessine alors les tracés (gpeEtat.ts)
   const [vueOuverte, setVueOuverte] = useState<Vue | null>(null);
   const secretFait = useRef(false);
   const [largeurGrille, setLargeurGrille] = useState(0);
@@ -169,13 +171,11 @@ export default function TraficScreen({ actif, verre, retour, onDetail, ouvrirId,
       secretFait.current = false;
       minuteurGeste.current = setTimeout(() => {
         minuteurGeste.current = null; secretFait.current = true;
-        setGpe(v => { AsyncStorage.setItem(CLE_GPE, v ? '0' : '1').catch(() => {}); return !v; });
+        basculerGpe();
       }, 3000);
     }
   }, []);
   useEffect(() => () => { if (minuteurGeste.current) clearTimeout(minuteurGeste.current); }, []);
-  // L'easter egg reste activé (ou désactivé) d'un lancement à l'autre.
-  useEffect(() => { AsyncStorage.getItem(CLE_GPE).then(v => { if (v === '1') setGpe(true); }).catch(() => {}); }, []);
   // Détail d'une ligne ou réglage des alertes : la vue glisse par-dessus la liste (qui reste montée, donc ses symboles
   // restent décodés et réapparaissent sans délai au retour) avec le ressort commun des volets. `vueOuverte` = vue
   // voulue ; `vueMontee` = vue affichée, gardée le temps de l'animation de fermeture.
@@ -271,6 +271,12 @@ export default function TraficScreen({ actif, verre, retour, onDetail, ouvrirId,
   }, [actif, fermerLigne]);
   // Toucher l'onglet Trafic alors qu'on est dans le détail d'une ligne ramène au menu principal.
   useEffect(() => { onDetail?.(vueOuverte !== null); }, [vueOuverte, onDetail]);
+  // Retour prédictif : le détail d'une ligne (ou le réglage des alertes) suit le geste vers la droite, puis se ferme ou revient.
+  useRetourPredictif(actif && vueOuverte !== null, {
+    progres: e => ouverture.setValue(1 - e.progres * 0.4),
+    annule: () => Animated.spring(ouverture, { toValue: 1, damping: 15, stiffness: 120, mass: 0.5, useNativeDriver: true }).start(),
+    valide: () => fermerLigne(),
+  });
   const retourVu = useRef(retour);
   useEffect(() => {
     if (retourVu.current === retour) return;
@@ -554,9 +560,7 @@ export default function TraficScreen({ actif, verre, retour, onDetail, ouvrirId,
             title="Impossible de charger le trafic"
             description="Vérifie ta connexion, puis réessaie."
           />
-          <TouchableOpacity onPress={() => charger(true)} style={[styles.reessayer, { backgroundColor: c.accent }]}>
-            <Text style={styles.reessayerTexte}>Réessayer</Text>
-          </TouchableOpacity>
+          <Bouton titre="Réessayer" taille="moyen" onPress={() => charger(true)} style={styles.reessayer} />
         </View>
       ) : contenuListe}
       </View>
@@ -583,8 +587,7 @@ export default function TraficScreen({ actif, verre, retour, onDetail, ouvrirId,
 const styles = StyleSheet.create({
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   squeletteTitre: { height: 12, width: 110, borderRadius: 6, marginLeft: 4, marginBottom: 12 },
-  reessayer: { height: 40, borderRadius: 20, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 40 },
-  reessayerTexte: { color: '#fff', fontFamily: 'GrandParis-Bold', fontSize: 14 },
+  reessayer: { marginBottom: 40 },
   legende: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, marginTop: 0, marginBottom: 4, marginLeft: 4 },
   legendeItem: { flexDirection: 'row', alignItems: 'center' },
   legendePoint: { marginRight: 6 },

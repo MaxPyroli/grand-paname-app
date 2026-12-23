@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
 import { useColors } from './theme';
+import { Bouton } from './controles';
 
 // En-tête standard de tous les volets latéraux (Favoris, Scanner, et les
 // prochains) : même taille de titre, même position, même espacement,
@@ -89,16 +90,7 @@ export function PanelHeader({ icon, title, titleBadge, subtitle, right, align = 
 // Bouton d'action d'en-tête (ex: « Modifier ») : pastille de 32 px, la même
 // hauteur que la ligne du titre, donc alignée dessus. `actif` = état « en cours ».
 export function PanelPillAction({ label, onPress, actif }: { label: string; onPress: () => void; actif?: boolean }) {
-  const c = useColors();
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.7}
-      style={[styles.pill, { backgroundColor: actif ? c.accent : c.pillCenter }]}
-    >
-      <Text style={{ color: actif ? '#fff' : c.accent, fontSize: 13, fontFamily: 'GrandParis-Medium' }}>{label}</Text>
-    </TouchableOpacity>
-  );
+  return <Bouton titre={label} onPress={onPress} taille="petit" variante={actif ? 'principal' : 'secondaire'} />;
 }
 
 // Bouton d'action d'en-tête en forme de pastille ronde avec une icône (ex: la cloche des alertes du volet
@@ -128,5 +120,4 @@ const styles = StyleSheet.create({
   subtitleIcon: { marginRight: 6, justifyContent: 'center' },
   subtitle: { fontSize: 13, fontFamily: 'GrandParis-Light', marginTop: 2 },
   pillIcon: { width: PANEL_TITLE_LINE, height: PANEL_TITLE_LINE, borderRadius: PANEL_TITLE_LINE / 2, alignItems: 'center', justifyContent: 'center' },
-  pill: { height: PANEL_TITLE_LINE, paddingHorizontal: 14, borderRadius: PANEL_TITLE_LINE / 2, alignItems: 'center', justifyContent: 'center' },
 });

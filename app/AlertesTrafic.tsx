@@ -7,6 +7,7 @@ import { panelCardStyle, PANEL_CONTENT_TOP_PAD } from './PanelLayout';
 import { ListeFondue } from './ListeFondue';
 import { FONDU_BAS } from './Fade';
 import { MODE_ICONS } from './modeIcons';
+import { Bouton } from './controles';
 import { symboleLigne } from './symbolesLignes';
 import { SECTIONS_TRAFIC, LigneTrafic } from './traficApi';
 import type { BusSuivi } from './notifications';
@@ -47,9 +48,7 @@ export default function AlertesTrafic({ lignes, suivies, onBasculer, bus, onBasc
             <Text style={[styles.carteTexte, { color: c.textSub }]}>
               Autorise les notifications de Grand Paname dans les réglages du téléphone pour recevoir les alertes.
             </Text>
-            <TouchableOpacity onPress={() => Linking.openSettings().catch(() => {})} style={[styles.bouton, { backgroundColor: c.accent }]}>
-              <Text style={styles.boutonTexte}>Ouvrir les réglages</Text>
-            </TouchableOpacity>
+            <Bouton titre="Ouvrir les réglages" taille="moyen" onPress={() => { Linking.openSettings().catch(() => {}); }} style={styles.bouton} />
           </View>
         )}
         {etat === 'erreur' && (
@@ -140,8 +139,7 @@ const styles = StyleSheet.create({
   carte: { ...panelCardStyle, flexDirection: 'column', alignItems: 'stretch', paddingVertical: 14, marginBottom: 10 },
   carteTitre: { fontSize: 15, fontFamily: 'GrandParis-Bold', marginBottom: 4 },
   carteTexte: { fontSize: 13, fontFamily: 'GrandParis-Light', lineHeight: 19 },
-  bouton: { height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  boutonTexte: { color: '#fff', fontFamily: 'GrandParis-Bold', fontSize: 14 },
+  bouton: { marginTop: 12 },
   section: { marginTop: 8 },
   sectionTitre: { flexDirection: 'row', alignItems: 'center', marginLeft: 4, marginBottom: 10, gap: 8 },
   sectionIcone: { width: 18, height: 18 },

@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { useColorScheme } from 'react-native';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { AppState, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { paletteSysteme, viderPaletteSysteme } from './couleursSysteme';
 
 const light = {
   bg:         '#ffffff',
@@ -16,6 +17,7 @@ const light = {
   pillActive: '#EBEBEB',
   pillCenter: '#DDEEFF',
   accent:     '#3498db',
+  texteSurAccent: '#ffffff',   // texte posé sur l'accent (boutons pleins)
   btnBg:      '#f1f2f6',
   iconGareBg: '#e3f2fd',
 };
@@ -34,6 +36,7 @@ const dark = {
   pillActive: '#07213f',
   pillCenter: '#0a2d64',
   accent:     '#5ab3f5',
+  texteSurAccent: '#000000',
   btnBg:      '#07213f',
   iconGareBg: '#0a2d64',
 };
@@ -67,11 +70,17 @@ export const ThemeContext = createContext<{
   isDark: boolean;
   oled: boolean;
   setOled: (v: boolean) => void;
-}>({ pref: 'auto', setPref: () => {}, isDark: false, oled: false, setOled: () => {} });
+  // Accent tiré du fond d'écran (Android 12+), réglage bêta des Paramètres avancés ; `versionPalette` change quand il faut relire la palette.
+  couleursSysteme: boolean;
+  setCouleursSysteme: (v: boolean) => void;
+  versionPalette: number;
+}>({ pref: 'auto', setPref: () => {}, isDark: false, oled: false, setOled: () => {}, couleursSysteme: false, setCouleursSysteme: () => {}, versionPalette: 0 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [pref, setPrefState] = useState<ThemePref>('auto');
   const [oled, setOledState] = useState(false);
+  const [couleursSysteme, setCouleursSystemeState] = useState(false);
+  const [versionPalette, setVersionPalette] = useState(0);
   const system = useColorScheme();
   const isDark = pref === 'dark' || (pref === 'auto' && system === 'dark');
 
@@ -80,6 +89,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (v === 'light' || v === 'dark' || v === 'auto') setPrefState(v as ThemePref);
     }).catch(() => {});
     AsyncStorage.getItem('@gp_theme_oled').then(v => { if (v === '1') setOledState(true); }).catch(() => {});
+    AsyncStorage.getItem('@gp_couleurs_systeme').then(v => { if (v === '1') setCouleursSystemeState(true); }).catch(() => {});
+    // Fond d'écran changé pendant que l'app était en arrière-plan : la palette est relue au retour.
+    const abonnement = AppState.addEventListener('change', etat => { if (etat === 'active') { viderPaletteSysteme(); setVersionPalette(n => n + 1); } });
+    return () => abonnement.remove();
   }, []);
 
   const setPref = useCallback((p: ThemePref) => {
@@ -92,11 +105,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem('@gp_theme_oled', v ? '1' : '0').catch(() => {});
   }, []);
 
-  return React.createElement(ThemeContext.Provider, { value: { pref, setPref, isDark, oled, setOled } }, children);
+  const setCouleursSysteme = useCallback((v: boolean) => {
+    setCouleursSystemeState(v);
+    AsyncStorage.setItem('@gp_couleurs_systeme', v ? '1' : '0').catch(() => {});
+  }, []);
+
+  return React.createElement(ThemeContext.Provider, { value: { pref, setPref, isDark, oled, setOled, couleursSysteme, setCouleursSysteme, versionPalette } }, children);
 }
 
 export function useColors(): ThemeColors {
-  const { isDark, oled } = useContext(ThemeContext);
-  if (!isDark) return C.light;
-  return oled ? C.oled : C.dark;
+  const { isDark, oled, couleursSysteme, versionPalette } = useContext(ThemeContext);
+  const base = !isDark ? C.light : oled ? C.oled : C.dark;
+  // Avec « Couleurs du système » : l'accent (et ce qui en dépend) vient du fond d'écran ; sinon, ou si indisponible, le bleu de l'app.
+  return useMemo(() => {
+    const p = couleursSysteme ? paletteSysteme(isDark, oled) : null;
+    return p ? { ...base, ...p } : base;
+  }, [base, couleursSysteme, isDark, oled, versionPalette]);
 }

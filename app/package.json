@@ -15,6 +15,7 @@
     "submit:ios": "eas submit --platform ios"
   },
   "dependencies": {
+    "@expo/ui": "~57.0.26",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-masked-view/masked-view": "0.3.2",
     "babel-preset-expo": "~57.0.0",

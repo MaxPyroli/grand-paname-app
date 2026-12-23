@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="Paname Dev">
+  <meta name="robots" content="noindex">
+  <title>Rejoindre la bêta — Grand Paname</title>
+  <meta property="og:title" content="Rejoins la bêta de Grand Paname">
+  <meta property="og:description" content="Teste les nouveautés avant tout le monde, sur Android. Trois étapes.">
+  <link rel="icon" href="beta-icone.png">
+  <style>
+    :root {
+      --bg: #f1f2f6;
+      --card: #ffffff;
+      --text: #25303b;
+      --muted: #5f6b73;
+      --accent: #3aa0ff;
+      --accent-text: #010e26;
+      --link: #1668ad;
+      --border: #e3e6ec;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #010e26;
+        --card: #07213f;
+        --text: #ddeeff;
+        --muted: #93b6dc;
+        --link: #5ab3f5;
+        --border: #103258;
+      }
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.55;
+      padding: 2rem 1rem;
+    }
+    main { max-width: 520px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 1.75rem; }
+    header img { width: 88px; height: 88px; border-radius: 22%; margin-bottom: 0.9rem; }
+    h1 { font-size: 1.6rem; line-height: 1.25; margin-bottom: 0.5rem; }
+    header p { color: var(--muted); }
+    ol { list-style: none; counter-reset: etape; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.25rem;
+      margin-bottom: 0.9rem;
+    }
+    ol .card { counter-increment: etape; }
+    h2 { display: flex; align-items: center; gap: 0.7rem; font-size: 1.1rem; margin-bottom: 0.5rem; }
+    ol h2::before {
+      content: counter(etape);
+      flex: none;
+      width: 28px; height: 28px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-text);
+      font-size: 0.95rem;
+      display: flex; align-items: center; justify-content: center;
+    }
+    p + p { margin-top: 0.6rem; }
+    .bouton {
+      display: block;
+      margin-top: 1rem;
+      padding: 0.8rem 1rem;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+      text-align: center;
+      text-decoration: none;
+    }
+    .bouton:focus-visible, a:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+    .note { color: var(--muted); font-size: 0.92rem; }
+    a { color: var(--link); }
+    ul { padding-left: 1.2rem; }
+    li + li { margin-top: 0.5rem; }
+    footer { margin-top: 1.75rem; text-align: center; color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="beta-icone.png" alt="Icône de Grand Paname" width="88" height="88">
+    <h1>Rejoins la bêta de Grand Paname</h1>
+    <p>Teste les nouveautés avant tout le monde. Il te faut un téléphone Android et un compte Google.</p>
+  </header>
+
+  <ol>
+    <li class="card">
+      <h2>Rejoins le groupe</h2>
+      <p>Utilise <strong>le même compte Google que sur le Play Store</strong> de ton téléphone.</p>
+      <a class="bouton" href="https://groups.google.com/g/grand-paname-beta" target="_blank" rel="noopener">Rejoindre le groupe</a>
+    </li>
+    <li class="card">
+      <h2>Deviens testeur</h2>
+      <p>Une fois dans le groupe, ouvre la page de test et accepte l'invitation.</p>
+      <a class="bouton" href="https://play.google.com/apps/testing/fun.grandpaname.app" target="_blank" rel="noopener">Devenir testeur</a>
+    </li>
+    <li class="card">
+      <h2>Installe l'application</h2>
+      <p>Installe Grand Paname depuis le Play Store, ou mets-la à jour si tu l'as déjà.</p>
+      <a class="bouton" href="https://play.google.com/store/apps/details?id=fun.grandpaname.app" target="_blank" rel="noopener">Ouvrir le Play Store</a>
+    </li>
+  </ol>
+
+  <section class="card">
+    <h2>Bon à savoir</h2>
+    <ul>
+      <li>Une bêta peut avoir des bugs. Signale-les depuis les paramètres de l'application, ou à <a href="mailto:contact@panamedev.fr">contact@panamedev.fr</a>.</li>
+      <li>La page de test affiche « introuvable » ? Vérifie que tu as rejoint le groupe avec le bon compte, puis réessaie un peu plus tard.</li>
+      <li>Tu peux quitter la bêta à tout moment depuis la page de test.</li>
+    </ul>
+  </section>
+
+  <p class="note">En rejoignant le groupe, tu donnes l'adresse de ton compte Google à Paname Dev, qui le gère. Elle sert à t'ouvrir l'accès à la bêta. <a href="confidentialite.html">Politique de confidentialité</a></p>
+
+  <footer>
+    <p>© 2026 · Codé par Claude, pensé par Paname Dev · <a href="mailto:contact@panamedev.fr">contact@panamedev.fr</a></p>
+  </footer>
+</main>
+</body>
+</html>

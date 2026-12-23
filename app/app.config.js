@@ -77,7 +77,9 @@ export default {
       },
       // Retiré (SDK 55+) : edge-to-edge est désormais toujours actif nativement,
       // l'option de config n'existe plus.
-      predictiveBackGestureEnabled: false,
+      // Retour prédictif (Android 13+) : nécessaire pour recevoir la progression du geste (module local
+      // modules/retour-predictif, voir retourPredictif.ts). Demande une nouvelle construction native.
+      predictiveBackGestureEnabled: true,
       package: APP_ID,
       permissions: [
         'android.permission.ACCESS_FINE_LOCATION',

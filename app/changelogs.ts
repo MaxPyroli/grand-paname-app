@@ -12,7 +12,10 @@ export const CHANGELOGS: ChangelogEntry[] = [
     version: '3.4.2',
     date: 'En préparation',
     content: `**🛠️ Améliorations et Corrections**
-* Nouveau formulaire de signalement dans l'app : bug, idée, suggestion ou question, avec une capture d'écran si tu veux.
+* Nouveau formulaire pour signaler un bug dans l'application, avec une capture d'écran si tu veux.
+* Favoris : le symbole bus n'apparaît plus que sur les arrêts desservis uniquement par des bus.
+* Nouvelle page « Mentions légales et crédits » dans les Paramètres, qui cite toutes les sources de l'application.
+* Correction d'un bug où la fenêtre « Quoi de neuf » pouvait dépasser de l'écran.
 
 Bon voyage !`,
   },

@@ -5,7 +5,8 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, withDelay, runOnJS, Easing } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors, ThemeContext } from './theme';
-import { CoucheSurface, useSurfaceVerre, useTexteSurAccent } from './surface';
+import { CoucheSurface, useSurfaceVerre } from './surface';
+import { Bouton } from './controles';
 import { hexToRgba } from './Fade';
 import { chargerPrefs, lirePrefs } from './prefsNotifs';
 import { Icon, IconName } from './Icon';
@@ -128,7 +129,6 @@ function Carte({ n, rang, sortante, hauteurTete, avecFlou, onMesure, onSortie }:
   const c = useColors();
   const { isDark } = useContext(ThemeContext);
   const surface = useSurfaceVerre(avecFlou);
-  const texteSurAccent = useTexteSurAccent();
   const sens = -1;   // tout arrive et repart par le haut
   const devant = rang === 0 && !sortante;
   // Une carte qui arrive directement devant glisse depuis le haut ; une carte qui arrive en attente apparaît à sa place.
@@ -280,15 +280,7 @@ function Carte({ n, rang, sortante, hauteurTete, avecFlou, onMesure, onSortie }:
             {n.forme === 'choix' && (
               <View style={styles.actions}>
                 {(n.actions ?? []).map(a => (
-                  <TouchableOpacity
-                    key={a.libelle}
-                    activeOpacity={0.75}
-                    disabled={!devant}
-                    onPress={() => { fermer(); a.onPress?.(); }}
-                    style={[styles.bouton, a.principal && { backgroundColor: c.accent }]}
-                  >
-                    <Text style={[styles.boutonTexte, { color: a.principal ? texteSurAccent : c.textSub }]}>{a.libelle}</Text>
-                  </TouchableOpacity>
+                  <Bouton key={a.libelle} titre={a.libelle} taille="petit" variante={a.principal ? 'principal' : 'discret'} desactive={!devant} onPress={() => { fermer(); a.onPress?.(); }} />
                 ))}
               </View>
             )}
@@ -341,8 +333,6 @@ const styles = StyleSheet.create({
   texte: { fontSize: 12, fontFamily: 'GrandParis-Regular', marginTop: 2, lineHeight: 17 },
   fleche: { fontSize: 22, marginTop: -2 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12 },
-  bouton: { height: 32, borderRadius: 16, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
-  boutonTexte: { fontSize: 13, fontFamily: 'GrandParis-Medium' },
   verrePilule: { ...StyleSheet.absoluteFill, borderRadius: 15, overflow: 'hidden' },
   pilule: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 8 },
   piluleTexte: { fontSize: 13, fontFamily: 'GrandParis-Medium', flexShrink: 1 },

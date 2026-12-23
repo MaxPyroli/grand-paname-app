@@ -52,6 +52,5 @@ export function CoucheSurface({ fond, flou }: { fond: string; flou: boolean }) {
 
 // Texte posé sur un bouton à la couleur d'accent (l'accent du thème sombre est clair : texte noir).
 export function useTexteSurAccent(): string {
-  const { isDark } = useContext(ThemeContext);
-  return isDark ? '#000000' : '#ffffff';
+  return useColors().texteSurAccent;
 }

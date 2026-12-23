@@ -5,7 +5,9 @@ import type { DetailLigne } from './traficApi';
 // SOURCE : communiqué de la Société des grands projets du 24 septembre 2026, « Rappel du calendrier de mise en service
 // des lignes 15, 16, 17 et 18 ». Les terminus de la 15 Sud (absents de ce rappel) viennent de la presse.
 // À METTRE À JOUR à chaque nouveau calendrier (et quand un tronçon ouvre).
-const OUVERTURES: Record<string, string[]> = {
+// Les tracés de la carte (assets/gpe-traces.json) viennent de scripts/preparer-gpe.js, qui a SA copie de ces dates : les changer
+// aux deux endroits, puis relancer le script (un test vérifie que les dates affichées sur la carte figurent bien ici).
+export const OUVERTURES: Record<string, string[]> = {
   '15': [
     'Ligne 15 Sud, Pont de Sèvres – Noisy-Champs : automne 2027',
     'Lignes 15 Ouest et 15 Est : 2031',
