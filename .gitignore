@@ -10,3 +10,22 @@ scripts/brouillon-notification.json
 functions/.env*
 # Bilans du serveur gardés en local par l outil de gestion
 scripts/cache-bilans.json
+
+# Secrets : jamais dans le dépôt (charte Paname Dev, section 16)
+.env
+.env.*
+!.env.example
+.dev.vars
+*.jks
+*.keystore
+*.pfx
+*.p8
+*.p12
+*.pem
+*.key
+.claude/settings.local.json
+.claude/*.lock
+.wrangler/
+
+# Résultats de construction des modules locaux
+app/modules/*/android/build/
